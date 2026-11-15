@@ -8630,9 +8630,16 @@ void RasterizerStorageGLES3::initialize() {
 	{
 		//transform feedback buffers
 #ifdef METAL_ENABLED
-		GLOBAL_DEF_RST("rendering/limits/buffers/blend_shape_max_buffer_size_kb", 4096);
+		uint32_t xf_feedback_size = GLOBAL_DEF_RST("rendering/limits/buffers/blend_shape_max_buffer_size_kb", 4096);
 		ProjectSettings::get_singleton()->set_custom_property_info("rendering/limits/buffers/blend_shape_max_buffer_size_kb", PropertyInfo(Variant::INT, "rendering/limits/buffers/blend_shape_max_buffer_size_kb", PROPERTY_HINT_RANGE, "0,8192,1,or_greater"));
 		metal_compute_init();
+		// metal_compute_blend_shape_dispatch() maps these as real GL buffers (via
+		// glMapBufferRange), so they need actual backing storage, same as the non-Metal path below.
+		for (int i = 0; i < 2; i++) {
+			glGenBuffers(1, &resources.transform_feedback_buffers[i]);
+			glBindBuffer(GL_ARRAY_BUFFER, resources.transform_feedback_buffers[i]);
+			glBufferData(GL_ARRAY_BUFFER, xf_feedback_size * 1024, nullptr, GL_STREAM_DRAW);
+		}
 #else
 		uint32_t xf_feedback_size = GLOBAL_DEF_RST("rendering/limits/buffers/blend_shape_max_buffer_size_kb", 4096);
 		ProjectSettings::get_singleton()->set_custom_property_info("rendering/limits/buffers/blend_shape_max_buffer_size_kb", PropertyInfo(Variant::INT, "rendering/limits/buffers/blend_shape_max_buffer_size_kb", PROPERTY_HINT_RANGE, "0,8192,1,or_greater"));
