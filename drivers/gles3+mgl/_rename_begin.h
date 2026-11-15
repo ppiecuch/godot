@@ -32,6 +32,7 @@
 
 #define ShaderGLES3 ShaderMGL
 #define ShaderCacheGLES3 ShaderCacheMGL
+#define ShaderCompilerGLES3 ShaderCompilerMGL
 #define RasterizerGLES3 RasterizerMGL
 #define RasterizerCanvasBaseGLES3 RasterizerCanvasBaseMGL
 #define RasterizerCanvasGLES3 RasterizerCanvasMGL

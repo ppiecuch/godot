@@ -4,8 +4,8 @@ Import("env")
 
 env.add_source_files(env.drivers_sources, "*.cpp")
 env.add_source_files(env.drivers_sources, "*.mm")
-env.add_source_files(env.drivers_sources, "MGL/*.c")
-env.add_source_files(env.drivers_sources, "MGL/*.cpp")
+env.add_source_files(env.drivers_sources, "mgl/*.c")
+env.add_source_files(env.drivers_sources, "mgl/*.cpp")
 
 # glcorearb.h includes <KHR/khrplatform.h>
 env.Append(CPPPATH=["#thirdparty/glad"])

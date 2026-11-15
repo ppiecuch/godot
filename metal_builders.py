@@ -199,7 +199,7 @@ def build_legacy_metal_header(filename, include, class_suffix):
 
 def build_metal_headers(target, source, env):
     for x in source:
-        build_legacy_metal_header(str(x), include="drivers/metal/shader_metal.h", class_suffix="Metal")
+        build_legacy_metal_header(str(x), include="drivers/gles3+mgl/metal/shader_metal.h", class_suffix="Metal")
 
 
 if __name__ == "__main__":
