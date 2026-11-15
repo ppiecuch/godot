@@ -1095,7 +1095,12 @@ if is_enabled("swrender"):
             + Glob("thirdparty/swr-fusion2x/src/fixedpoint/*.cpp")
         )
         # Exclude regression test
-        thirdparty_sources += [f for f in f2x_srcs if "regressiontest" not in str(f)]
+        f2x_srcs = [f for f in f2x_srcs if "regressiontest" not in str(f)]
+        # Exclude gl.cpp - it's compiled separately, under renamed symbols, by
+        # submodules/swrender/f2x_gl_api.cpp, so its bare glClear/glDrawArrays/etc.
+        # can't collide with the real/primary GL implementation elsewhere in the binary.
+        f2x_srcs = [f for f in f2x_srcs if not str(f).endswith("gl.cpp")]
+        thirdparty_sources += f2x_srcs
     # Vincent GLES 1.1 backend (all platforms, JIT only on ARM32)
     if os.path.isdir("thirdparty/swr-vincent-gles1"):
         env_module.Append(CPPDEFINES=["SWRENDER_VINCENT1"])

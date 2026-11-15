@@ -32,6 +32,12 @@
 
 #ifdef SWRENDER_FUSION2X
 
+// f2x_gl_api.h's f2x_glFoo() functions drive this backend's F2X_Context
+// instead of calling Fusion2X's bare glFoo() free functions directly, so
+// this file can't collide with the real/primary GL implementation
+// elsewhere in the binary; see f2x_gl_api.h for why.
+#include "f2x_gl_api.h"
+
 #include "swr-fusion2x/include/fusion2x.h"
 #include "swr-fusion2x/include/fusion2x/GLES/gl.h"
 
@@ -120,7 +126,7 @@ void SWRFusion2X::viewport(int x, int y, int w, int h) {
 	if (!impl || !impl->initialized)
 		return;
 	F2X_MakeCurrent(impl->ctx);
-	glViewport(x, y, w, h);
+	f2x_glViewport(x, y, w, h);
 }
 
 void SWRFusion2X::clear_color(float r, float g, float b, float a) {
@@ -133,7 +139,7 @@ void SWRFusion2X::clear_color(float r, float g, float b, float a) {
 	if (impl->initialized) {
 		F2X_MakeCurrent(impl->ctx);
 		// Fusion2X uses fixed-point: float * 65536
-		glClearColorx((GLclampx)(r * 65536), (GLclampx)(g * 65536),
+		f2x_glClearColorx((GLclampx)(r * 65536), (GLclampx)(g * 65536),
 				(GLclampx)(b * 65536), (GLclampx)(a * 65536));
 	}
 }
@@ -147,7 +153,7 @@ void SWRFusion2X::clear(uint32_t mask) {
 		gl_mask |= GL_COLOR_BUFFER_BIT;
 	if (mask & 2)
 		gl_mask |= GL_DEPTH_BUFFER_BIT;
-	glClear(gl_mask);
+	f2x_glClear(gl_mask);
 }
 
 void SWRFusion2X::read_pixels(uint8_t *rgba_dest) {
@@ -175,9 +181,9 @@ void SWRFusion2X::set_depth_test(bool enabled) {
 		return;
 	F2X_MakeCurrent(impl->ctx);
 	if (enabled) {
-		glEnable(GL_DEPTH_TEST);
+		f2x_glEnable(GL_DEPTH_TEST);
 	} else {
-		glDisable(GL_DEPTH_TEST);
+		f2x_glDisable(GL_DEPTH_TEST);
 	}
 }
 
@@ -186,10 +192,10 @@ void SWRFusion2X::set_blend(bool enabled) {
 		return;
 	F2X_MakeCurrent(impl->ctx);
 	if (enabled) {
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		f2x_glEnable(GL_BLEND);
+		f2x_glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	} else {
-		glDisable(GL_BLEND);
+		f2x_glDisable(GL_BLEND);
 	}
 }
 
@@ -198,9 +204,9 @@ void SWRFusion2X::set_cull_face(bool enabled) {
 		return;
 	F2X_MakeCurrent(impl->ctx);
 	if (enabled) {
-		glEnable(GL_CULL_FACE);
+		f2x_glEnable(GL_CULL_FACE);
 	} else {
-		glDisable(GL_CULL_FACE);
+		f2x_glDisable(GL_CULL_FACE);
 	}
 }
 
@@ -224,40 +230,40 @@ void SWRFusion2X::draw(PrimitiveType type,
 	// Set modelview matrix from MVP (Fusion2X has separate projection/modelview,
 	// but for simplicity we load MVP into modelview and set projection to identity)
 	if (mvp) {
-		glMatrixMode(GL_PROJECTION);
-		glLoadIdentity();
-		glMatrixMode(GL_MODELVIEW);
+		f2x_glMatrixMode(GL_PROJECTION);
+		f2x_glLoadIdentity();
+		f2x_glMatrixMode(GL_MODELVIEW);
 		// Convert column-major float[16] to fixed-point
 		GLfixed mat_fixed[16];
 		for (int i = 0; i < 16; i++) {
 			mat_fixed[i] = (GLfixed)(mvp[i] * 65536.0f);
 		}
-		glLoadMatrixx(mat_fixed);
+		f2x_glLoadMatrixx(mat_fixed);
 	}
 
 	// Set up vertex pointer
-	glEnableClientState(GL_VERTEX_ARRAY);
+	f2x_glEnableClientState(GL_VERTEX_ARRAY);
 	// Fusion2X expects fixed-point, convert positions
 	int pos_count = vertex_count * 3;
 	GLfixed *fixed_pos = new GLfixed[pos_count];
 	for (int i = 0; i < pos_count; i++) {
 		fixed_pos[i] = (GLfixed)(positions[i] * 65536.0f);
 	}
-	glVertexPointer(3, GL_FIXED, 0, fixed_pos);
+	f2x_glVertexPointer(3, GL_FIXED, 0, fixed_pos);
 
 	// Colors
 	GLfixed *fixed_colors = nullptr;
 	if (colors) {
-		glEnableClientState(GL_COLOR_ARRAY);
+		f2x_glEnableClientState(GL_COLOR_ARRAY);
 		int col_count = vertex_count * 4;
 		fixed_colors = new GLfixed[col_count];
 		for (int i = 0; i < col_count; i++) {
 			fixed_colors[i] = (GLfixed)(colors[i] * 65536.0f);
 		}
-		glColorPointer(4, GL_FIXED, 0, fixed_colors);
+		f2x_glColorPointer(4, GL_FIXED, 0, fixed_colors);
 	} else if (uniform_color) {
-		glDisableClientState(GL_COLOR_ARRAY);
-		glColor4x(
+		f2x_glDisableClientState(GL_COLOR_ARRAY);
+		f2x_glColor4x(
 				(GLfixed)(uniform_color[0] * 65536.0f),
 				(GLfixed)(uniform_color[1] * 65536.0f),
 				(GLfixed)(uniform_color[2] * 65536.0f),
@@ -267,13 +273,13 @@ void SWRFusion2X::draw(PrimitiveType type,
 	// Texcoords
 	GLfixed *fixed_texcoords = nullptr;
 	if (texcoords) {
-		glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+		f2x_glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 		int tc_count = vertex_count * 2;
 		fixed_texcoords = new GLfixed[tc_count];
 		for (int i = 0; i < tc_count; i++) {
 			fixed_texcoords[i] = (GLfixed)(texcoords[i] * 65536.0f);
 		}
-		glTexCoordPointer(2, GL_FIXED, 0, fixed_texcoords);
+		f2x_glTexCoordPointer(2, GL_FIXED, 0, fixed_texcoords);
 	}
 
 	// Draw
@@ -303,7 +309,7 @@ void SWRFusion2X::draw(PrimitiveType type,
 		case PRIM_QUADS:
 			// Draw as triangle fans, 4 vertices per quad
 			for (int q = 0; q < vertex_count / 4; q++) {
-				glDrawArrays(GL_TRIANGLE_FAN, q * 4, 4);
+				f2x_glDrawArrays(GL_TRIANGLE_FAN, q * 4, 4);
 			}
 			gl_mode = 0; // already drawn
 			break;
@@ -313,15 +319,15 @@ void SWRFusion2X::draw(PrimitiveType type,
 	}
 
 	if (gl_mode != 0 && type != PRIM_QUADS) {
-		glDrawArrays(gl_mode, 0, vertex_count);
+		f2x_glDrawArrays(gl_mode, 0, vertex_count);
 	}
 
 	// Cleanup
-	glDisableClientState(GL_VERTEX_ARRAY);
+	f2x_glDisableClientState(GL_VERTEX_ARRAY);
 	if (colors)
-		glDisableClientState(GL_COLOR_ARRAY);
+		f2x_glDisableClientState(GL_COLOR_ARRAY);
 	if (texcoords)
-		glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+		f2x_glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 
 	delete[] fixed_pos;
 	delete[] fixed_colors;
@@ -334,11 +340,11 @@ uint32_t SWRFusion2X::upload_texture(int w, int h, const uint8_t *rgba_data) {
 	F2X_MakeCurrent(impl->ctx);
 
 	GLuint tex;
-	glGenTextures(1, &tex);
-	glBindTexture(GL_TEXTURE_2D, tex);
-	glTexParameterx(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameterx(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba_data);
+	f2x_glGenTextures(1, &tex);
+	f2x_glBindTexture(GL_TEXTURE_2D, tex);
+	f2x_glTexParameterx(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	f2x_glTexParameterx(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	f2x_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba_data);
 	return (uint32_t)tex;
 }
 
@@ -346,7 +352,7 @@ void SWRFusion2X::bind_texture(uint32_t id) {
 	if (!impl || !impl->initialized)
 		return;
 	F2X_MakeCurrent(impl->ctx);
-	glBindTexture(GL_TEXTURE_2D, (GLuint)id);
+	f2x_glBindTexture(GL_TEXTURE_2D, (GLuint)id);
 }
 
 void SWRFusion2X::delete_texture(uint32_t id) {
@@ -354,7 +360,7 @@ void SWRFusion2X::delete_texture(uint32_t id) {
 		return;
 	F2X_MakeCurrent(impl->ctx);
 	GLuint tex = (GLuint)id;
-	glDeleteTextures(1, &tex);
+	f2x_glDeleteTextures(1, &tex);
 }
 
 SWRBackend *SWRBackend::create_fusion2x() {
