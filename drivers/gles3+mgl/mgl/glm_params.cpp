@@ -338,12 +338,16 @@ GLMParams default_glm_params = {
 #ifdef IPHONE_ENABLED
 // getMacOSDefaults uses CGL + <OpenGL/OpenGL.h> which are macOS-only.
 // On iOS the function is not called, so provide an empty stub.
-void getMacOSDefaults(GLMContext glm_ctx) {}
+// extern "C": called from the plain-C glm_context.c, which needs the
+// unmangled symbol name.
+extern "C" void getMacOSDefaults(GLMContext glm_ctx) {}
 #else
 #include <OpenGL/OpenGL.h>
 #include <unistd.h>
 
-void getMacOSDefaults(GLMContext glm_ctx) {
+// extern "C": called from the plain-C glm_context.c, which needs the
+// unmangled symbol name.
+extern "C" void getMacOSDefaults(GLMContext glm_ctx) {
 	CGLPixelFormatAttribute attributes[4] = {
 		kCGLPFAAccelerated, // no software rendering
 		kCGLPFAOpenGLProfile, // core profile with the version stated below
