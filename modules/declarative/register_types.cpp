@@ -30,11 +30,50 @@
 
 #include "register_types.h"
 
+#include "core/engine.h"
+#include "core/project_settings.h"
 #include "gui_loader.h"
+#include "gui_registry.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/editor_node.h"
+#include "modules/declarative/editor/gui_editor_plugin.h"
+#include "modules/declarative/editor/resource_importer_gui.h"
+#endif
+
+static GUIRegistry *gui_registry = nullptr;
+static Ref<ResourceFormatLoaderGUI> gui_loader_format;
 
 void register_declarative_types() {
 	ClassDB::register_class<GUILoader>();
+	ClassDB::register_class<GUIRegistry>();
+
+	gui_loader_format.instance();
+	ResourceLoader::add_resource_format_loader(gui_loader_format);
+
+	// Where the GUI singleton looks for components. Narrow it (e.g. "res://ui") in large projects.
+	PoolStringArray search_paths;
+	search_paths.push_back("res://");
+	GLOBAL_DEF("gui/search_paths", search_paths);
+
+	gui_registry = memnew(GUIRegistry);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("GUI", gui_registry));
+
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_editor_hint()) {
+		Ref<ResourceImporterGUI> gui_import;
+		gui_import.instance();
+		ResourceFormatImporter::get_singleton()->add_importer(gui_import);
+	}
+	EditorPlugins::add_by_type<GUIEditorPlugin>();
+#endif
 }
 
 void unregister_declarative_types() {
+	ResourceLoader::remove_resource_format_loader(gui_loader_format);
+	gui_loader_format.unref();
+	if (gui_registry) {
+		memdelete(gui_registry);
+		gui_registry = nullptr;
+	}
 }

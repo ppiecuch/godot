@@ -1,0 +1,11 @@
+// Dialog *content*: use it inside your own panel, or via GUI.popup().
+component ConfirmContent inherits VBoxContainer {
+    rect_min_size: Vector2(320, 0)
+    Label #title { text: "Are you sure?"  align: 1  modulate: Color(1, 0.85, 0.5, 1) }
+    Label #message { text: "This cannot be undone."  autowrap: true  align: 1 }
+    HBoxContainer #buttons {
+        alignment: 1
+        Button #cancel { text: "Cancel"  rect_min_size: Vector2(96, 0) }
+        Button #ok { text: "OK"  rect_min_size: Vector2(96, 0) }
+    }
+}

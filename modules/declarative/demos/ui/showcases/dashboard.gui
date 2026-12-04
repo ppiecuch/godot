@@ -1,0 +1,32 @@
+// A dashboard built entirely from composed components.
+@import: "../components/card.gui"
+@import: "../components/info_row.gui"
+@import: "../panels/stats_panel.gui"
+@import: "../panels/inventory_grid.gui"
+@import: "../alerts/alert_banner.gui"
+component Dashboard inherits VBoxContainer {
+    AlertBanner #notice { icon: "!"  message: "Server maintenance tonight at 22:00." }
+    HBoxContainer #columns {
+        size_flags_vertical: 3
+        VBoxContainer #left {
+            size_flags_horizontal: 3
+            StatsPanel #stats {}
+            Card #session {
+                #body { #title { text: "Session" } }
+                InfoRow #ping { #name { text: "Ping" }  #value { text: "23 ms" } }
+                InfoRow #fps { #name { text: "Frame rate" }  #value { text: "60" } }
+                InfoRow #region { #name { text: "Region" }  #value { text: "EU West" } }
+            }
+        }
+        VBoxContainer #right {
+            size_flags_horizontal: 3
+            InventoryGrid #inventory {}
+            Card #quests {
+                #body { #title { text: "Active quests" } }
+                CheckBox { text: "Find the lighthouse key"  pressed: true }
+                CheckBox { text: "Deliver the letter" }
+                CheckBox { text: "Defeat the swamp troll" }
+            }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+// Inline banner (info/warning/error styling is set per use via modulate).
+component AlertBanner inherits PanelContainer {
+    @script: "alert_banner.gd"
+    size_flags_horizontal: 3
+    HBoxContainer #row {
+        Label #icon { text: "i"  rect_min_size: Vector2(24, 0)  align: 1 }
+        Label #message { text: "Message"  size_flags_horizontal: 3  autowrap: true }
+        Button #close { text: "x"  flat: true  pressed => root._on_close() }
+    }
+}

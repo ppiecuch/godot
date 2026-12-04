@@ -1,0 +1,13 @@
+component MainMenu inherits CenterContainer {
+    VBoxContainer #menu {
+        rect_min_size: Vector2(260, 0)
+        Label #logo { text: "G U I  D E M O"  align: 1  modulate: Color(0.55, 0.8, 1, 1) }
+        HSeparator {}
+        Button #play { text: "Play"  rect_min_size: Vector2(0, 40) }
+        Button #options { text: "Options"  rect_min_size: Vector2(0, 40) }
+        Button #credits { text: "Credits"  rect_min_size: Vector2(0, 40) }
+        HSeparator {}
+        Button #quit { text: "Quit"  rect_min_size: Vector2(0, 40) }
+        Label #version { text: "v0.1"  align: 1  modulate: Color(1, 1, 1, 0.45) }
+    }
+}

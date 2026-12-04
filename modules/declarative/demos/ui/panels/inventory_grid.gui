@@ -1,0 +1,18 @@
+@import: "../components/card.gui"
+component InventoryGrid inherits VBoxContainer {
+    Card #card {
+        #body { #title { text: "Inventory" } }
+        GridContainer #slots {
+            columns: 4
+            Button { text: "Sword"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Shield"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Potion"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Map"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Bow"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Arrows"  rect_min_size: Vector2(72, 56) }
+            Button { text: "Key"  rect_min_size: Vector2(72, 56) }
+            Button { text: "-"  rect_min_size: Vector2(72, 56)  disabled: true }
+        }
+        Label #weight { text: "Weight 14 / 40"  align: 2 }
+    }
+}

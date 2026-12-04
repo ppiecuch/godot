@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GUILoader" inherits="Reference" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Compiles declarative [code].gui[/code] UI components into scenes or live node trees.
+	</brief_description>
+	<description>
+		A [code].gui[/code] file describes exactly one component: a root node of a given base class, its child nodes, their properties and signal connections. In the editor, [code].gui[/code] files are imported as [PackedScene]s, so [code]load("res://ui/dialog.gui")[/code] returns a scene and the [GUIRegistry] singleton ([code]GUI[/code]) instances components by name. Use [GUILoader] directly only to compile source text at runtime.
+		[codeblock]
+		@import: "res://ui/confirm_content.gui"
+		component ConfirmDialog inherits PopupPanel {
+		    @script: "res://ui/confirm_dialog.gd"     // optional: export vars and signals
+		    ConfirmContent #content {                 // an instance of the imported component
+		        #message { text: "Delete this file?" } // override one of its inner nodes
+		        #buttons { #ok { pressed =&gt; root.on_ok() } }
+		    }
+		}
+		[/codeblock]
+		Unnamed nodes are named after their type, made unique among siblings ([code]Button[/code], [code]Button2[/code], ...). Signal targets can be [code]root[/code], [code]self[/code], [code]parent[/code] or the name of any node in the file. Values may be strings, numbers, booleans or any constructor understood by text resources ([code]Vector2(...)[/code], [code]Color(...)[/code], [code]NodePath("...")[/code], ...).
+		Compilation validates against the running engine: classes must exist and be instanceable nodes, every property must be a property of the node's class or an exported variable of the component's [code]@script[/code] (root only), values must have a compatible type, and connected signals must exist. Instances of imported components are checked against the imported component.
+		An instance takes new child nodes only when the imported component has an [code]@children[/code] slot: they are placed where the slot is. The slot itself is a [Node] named [code]_slot[/code] with [code]_is_gui_slot[/code] metadata, which containers ignore.
+		[code].gui[/code] files that are not imported (for example in [code]user://[/code]) can still be loaded with [method @GDScript.load], which compiles them on the fly.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compile_to_packed_scene">
+			<return type="PackedScene" />
+			<argument index="0" name="source" type="String" />
+			<argument index="1" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Compiles [code].gui[/code] source text into a [PackedScene], or returns [code]null[/code] on error; see [method get_last_error]. [code]path[/code] is used in error messages and to resolve relative [code]@import[/code] and [code]@script[/code] paths.
+			</description>
+		</method>
+		<method name="compile_to_scene">
+			<return type="String" />
+			<argument index="0" name="source" type="String" />
+			<argument index="1" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Compiles [code].gui[/code] source text into [code].tscn[/code] text. Returns an empty string on error; see [method get_last_error].
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error from the last call, or an empty string if it succeeded. Messages have the form [code]file:line:column: message[/code] (or [code]message at line L:C[/code] when no path was given).
+			</description>
+		</method>
+		<method name="load_file">
+			<return type="Node" />
+			<argument index="0" name="path" type="String" />
+			<description>
+				Reads a [code].gui[/code] file and returns the built node tree, or [code]null[/code] on error. The caller owns the returned node.
+			</description>
+		</method>
+		<method name="load_source">
+			<return type="Node" />
+			<argument index="0" name="source" type="String" />
+			<argument index="1" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Builds a node tree from [code].gui[/code] source text and returns it, or [code]null[/code] on error. The caller owns the returned node.
+			</description>
+		</method>
+	</methods>
+	<constants>
+	</constants>
+</class>

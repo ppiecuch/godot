@@ -1,0 +1,16 @@
+@import: "../components/card.gui"
+component LoginForm inherits CenterContainer {
+    Card #card {
+        rect_min_size: Vector2(320, 0)
+        #body { #title { text: "Sign in" } }
+        Label { text: "Username" }
+        LineEdit #user { placeholder_text: "name@example.com" }
+        Label { text: "Password" }
+        LineEdit #password { placeholder_text: "password"  secret: true }
+        CheckBox #remember { text: "Remember me"  pressed: true }
+        HBoxContainer #buttons {
+            Button #register { text: "Create account"  flat: true  size_flags_horizontal: 3 }
+            Button #login { text: "Sign in"  size_flags_horizontal: 3 }
+        }
+    }
+}

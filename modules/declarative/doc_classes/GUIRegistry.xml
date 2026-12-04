@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GUIRegistry" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The [code]GUI[/code] singleton: finds [code].gui[/code] components by name and instances them, optionally as popup dialogs.
+	</brief_description>
+	<description>
+		Available as the [code]GUI[/code] singleton. Components are discovered by scanning the directories in the [code]gui/search_paths[/code] project setting (default [code]["res://"][/code]; narrow it in large projects). Imported files are found through their [code].import[/code] metadata, which also works in exported projects; files without an [code].import[/code] are compiled when loaded.
+		[codeblock]
+		# Content inside your own panel:
+		var content = GUI.instance("ConfirmContent", {"message:text": "Quit game?"})
+		$Panel.add_child(content)
+
+		# A whole dialog; non-Popup content is wrapped in a PopupPanel (or the class you name):
+		var dlg = GUI.popup("ConfirmContent", {"message:text": "Delete save slot 2?"}, "AcceptDialog")
+		dlg.connect("confirmed", self, "_delete_slot", [2])
+		[/codeblock]
+		Parameters are a [Dictionary]. A key without a colon sets a property of the root ([code]"title"[/code]); [code]"node/path:property"[/code] sets a property of an inner node, and [code]":property:sub"[/code] or [code]"node:property:sub"[/code] sets an indexed sub-property.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_path">
+			<return type="String" />
+			<argument index="0" name="name" type="String" />
+			<description>
+				Returns the [code].gui[/code] file that defines component [code]name[/code], or an empty string.
+			</description>
+		</method>
+		<method name="get_scene">
+			<return type="PackedScene" />
+			<argument index="0" name="name_or_path" type="String" />
+			<description>
+				Returns the scene of a component, given its name or the path of its [code].gui[/code] file.
+			</description>
+		</method>
+		<method name="has">
+			<return type="bool" />
+			<argument index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if a component with this name was found.
+			</description>
+		</method>
+		<method name="instance">
+			<return type="Node" />
+			<argument index="0" name="name_or_path" type="String" />
+			<argument index="1" name="params" type="Dictionary" default="{}" />
+			<description>
+				Instances a component and applies [code]params[/code]. The caller owns the returned node. Returns [code]null[/code] if the component cannot be loaded; unknown parameters are reported as errors.
+			</description>
+		</method>
+		<method name="list">
+			<return type="PoolStringArray" />
+			<description>
+				Returns the names of all components found.
+			</description>
+		</method>
+		<method name="popup">
+			<return type="Node" />
+			<argument index="0" name="name_or_path" type="String" />
+			<argument index="1" name="params" type="Dictionary" default="{}" />
+			<argument index="2" name="wrapper_class" type="String" default="&quot;PopupPanel&quot;" />
+			<argument index="3" name="parent" type="Node" default="null" />
+			<description>
+				Instances a component as a dialog and shows it centered. A component whose root is a [Popup] is used as-is; any other content is wrapped in a new [code]wrapper_class[/code] popup (for example [code]"AcceptDialog"[/code], whose [signal AcceptDialog.confirmed] signal you can connect). The popup is added to [code]parent[/code], or to the current scene, and frees itself once hidden. Returns the popup.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Forgets the found components; the next call scans [code]gui/search_paths[/code] again. The editor calls this whenever the file system changes.
+			</description>
+		</method>
+	</methods>
+	<constants>
+	</constants>
+</class>

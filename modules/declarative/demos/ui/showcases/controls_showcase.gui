@@ -1,0 +1,55 @@
+// Gallery of the standard controls, grouped into cards.
+@import: "../components/card.gui"
+component ControlsShowcase inherits ScrollContainer {
+    scroll_horizontal_enabled: false
+    VBoxContainer #page {
+        size_flags_horizontal: 3
+        Card #buttons {
+            #body { #title { text: "Buttons" } }
+            HBoxContainer {
+                Button { text: "Normal" }
+                Button { text: "Disabled"  disabled: true }
+                Button { text: "Toggle"  toggle_mode: true }
+                Button { text: "Flat"  flat: true }
+                CheckButton { text: "CheckButton" }
+            }
+            HBoxContainer {
+                CheckBox { text: "Option A"  pressed: true }
+                CheckBox { text: "Option B" }
+                LinkButton { text: "A link" }
+            }
+        }
+        Card #inputs {
+            #body { #title { text: "Text input" } }
+            LineEdit { placeholder_text: "Single line" }
+            LineEdit { text: "Not editable"  editable: false }
+            TextEdit { text: "Multi-line\ntext editor"  rect_min_size: Vector2(0, 70) }
+            SpinBox { value: 12  min_value: 0  max_value: 99 }
+        }
+        Card #ranges {
+            #body { #title { text: "Ranges" } }
+            HSlider { value: 40  min_value: 0  max_value: 100 }
+            ProgressBar { value: 65  max_value: 100 }
+            ProgressBar { value: 20  max_value: 100  percent_visible: false  modulate: Color(1, 0.5, 0.4, 1) }
+        }
+        Card #text {
+            #body { #title { text: "Rich text" } }
+            RichTextLabel {
+                bbcode_enabled: true
+                fit_content_height: true
+                scroll_active: false
+                bbcode_text: "[b]Bold[/b], [i]italic[/i], [u]underline[/u] and [color=#66ccff]colour[/color]."
+            }
+            Label { text: "A long label that wraps onto several lines when the panel is narrow, as a Label with autowrap does."  autowrap: true }
+        }
+        Card #colors {
+            #body { #title { text: "Colour" } }
+            HBoxContainer {
+                ColorRect { color: Color(0.9, 0.3, 0.3, 1)  rect_min_size: Vector2(48, 32) }
+                ColorRect { color: Color(0.3, 0.8, 0.4, 1)  rect_min_size: Vector2(48, 32) }
+                ColorRect { color: Color(0.3, 0.5, 0.95, 1)  rect_min_size: Vector2(48, 32) }
+                ColorPickerButton { text: "Pick"  rect_min_size: Vector2(80, 32) }
+            }
+        }
+    }
+}

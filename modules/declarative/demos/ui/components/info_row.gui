@@ -1,0 +1,6 @@
+// "Label ........ value" row used by several panels.
+component InfoRow inherits HBoxContainer {
+    size_flags_horizontal: 3
+    Label #name { text: "Name"  size_flags_horizontal: 3 }
+    Label #value { text: "-"  align: 2  modulate: Color(1, 0.9, 0.5, 1) }
+}

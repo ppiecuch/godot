@@ -1,0 +1,25 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=4
+
+[application]
+
+config/name="GUI Examples"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/width=1100
+window/size/height=720
+window/stretch/mode="2d"
+window/stretch/aspect="expand"
+
+[gui]
+
+search_paths=PoolStringArray( "res://ui" )

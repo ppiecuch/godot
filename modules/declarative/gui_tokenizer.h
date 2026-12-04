@@ -31,6 +31,7 @@
 #ifndef GUI_TOKENIZER_H
 #define GUI_TOKENIZER_H
 
+#include "core/error_list.h"
 #include "core/ustring.h"
 #include "core/vector.h"
 
@@ -67,7 +68,8 @@ public:
 		TK_MINUS,
 
 		// Directives
-		TK_AT_TARGET,
+		TK_AT_TARGET, // removed directive; kept so the parser can report a migration error
+		TK_AT_IMPORT,
 		TK_AT_SCRIPT,
 		TK_AT_CHILDREN,
 
@@ -95,23 +97,31 @@ private:
 	int column;
 	Vector<Token> tokens;
 	String error_message;
+	int error_line;
+	int error_column;
 
-	CharType _peek() const;
+	CharType _peek(int p_offset = 0) const;
 	CharType _advance();
-	bool _at_end() const;
+	bool _at_end() const { return pos >= source.length(); }
 	void _skip_whitespace_and_comments();
 	Token _read_string();
 	Token _read_number();
 	Token _read_identifier_or_keyword();
 	Token _read_directive();
+	Error _error(const String &p_message, int p_line, int p_column);
 
 public:
+	// Tokenizes p_source. On success the token list always ends with TK_EOF.
 	Error tokenize(const String &p_source);
 
 	int get_token_count() const { return tokens.size(); }
 	const Token &get_token(int p_index) const { return tokens[p_index]; }
 	const Vector<Token> &get_tokens() const { return tokens; }
-	String get_error() const { return error_message; }
+	// "message at line L:C"
+	String get_error() const;
+	String get_error_message() const { return error_message; }
+	int get_error_line() const { return error_line; }
+	int get_error_column() const { return error_column; }
 
 	static String token_type_name(TokenType p_type);
 };

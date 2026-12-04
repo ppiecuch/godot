@@ -1,0 +1,17 @@
+// Composition: Card instance + InfoRow instances in its @children slot.
+@import: "../components/card.gui"
+@import: "../components/info_row.gui"
+component ProfileCard inherits VBoxContainer {
+    Card #card {
+        rect_min_size: Vector2(280, 0)
+        #body { #title { text: "Player profile" } }
+        InfoRow #level { #name { text: "Level" }  #value { text: "42" } }
+        InfoRow #class { #name { text: "Class" }  #value { text: "Ranger" } }
+        InfoRow #guild { #name { text: "Guild" }  #value { text: "Night Owls" } }
+        InfoRow #playtime { #name { text: "Play time" }  #value { text: "128 h" } }
+        HBoxContainer #actions {
+            Button #edit { text: "Edit"  size_flags_horizontal: 3 }
+            Button #share { text: "Share"  size_flags_horizontal: 3 }
+        }
+    }
+}

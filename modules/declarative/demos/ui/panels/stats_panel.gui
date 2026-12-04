@@ -1,0 +1,13 @@
+@import: "../components/card.gui"
+component StatsPanel inherits VBoxContainer {
+    Card #card {
+        rect_min_size: Vector2(300, 0)
+        #body { #title { text: "Character stats" } }
+        Label #hp_label { text: "Health" }
+        ProgressBar #hp { value: 72  max_value: 100  rect_min_size: Vector2(0, 18) }
+        Label #mp_label { text: "Mana" }
+        ProgressBar #mp { value: 35  max_value: 100  rect_min_size: Vector2(0, 18)  modulate: Color(0.5, 0.7, 1, 1) }
+        Label #xp_label { text: "Experience" }
+        ProgressBar #xp { value: 88  max_value: 100  rect_min_size: Vector2(0, 18)  modulate: Color(1, 0.85, 0.4, 1) }
+    }
+}

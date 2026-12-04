@@ -1,0 +1,9 @@
+// A titled card. Anything placed inside an instance goes where @children is.
+component Card inherits PanelContainer {
+    size_flags_horizontal: 3
+    VBoxContainer #body {
+        Label #title { text: "Card"  modulate: Color(0.55, 0.8, 1, 1) }
+        HSeparator #rule {}
+        @children
+    }
+}

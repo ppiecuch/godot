@@ -1,0 +1,15 @@
+// Caption + slider + live value readout.
+component LabeledSlider inherits HBoxContainer {
+    @script: "labeled_slider.gd"
+    size_flags_horizontal: 3
+    Label #caption { text: "Value"  rect_min_size: Vector2(110, 0) }
+    HSlider #slider {
+        size_flags_horizontal: 3
+        size_flags_vertical: 4
+        min_value: 0
+        max_value: 100
+        step: 1
+        value_changed => root._on_value_changed()
+    }
+    Label #readout { text: "0"  rect_min_size: Vector2(36, 0)  align: 2 }
+}

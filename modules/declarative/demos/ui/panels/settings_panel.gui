@@ -1,0 +1,29 @@
+// Tabbed settings: each tab is a child whose name becomes the tab title.
+@import: "../components/labeled_slider.gui"
+component SettingsPanel inherits TabContainer {
+    rect_min_size: Vector2(460, 260)
+    VBoxContainer #Video {
+        LabeledSlider #brightness { caption: "Brightness"  value: 70 }
+        LabeledSlider #fov { caption: "Field of view"  value: 90 }
+        CheckBox #vsync { text: "Vertical sync"  pressed: true }
+        CheckBox #fullscreen { text: "Fullscreen" }
+    }
+    VBoxContainer #Audio {
+        LabeledSlider #master { caption: "Master"  value: 80 }
+        LabeledSlider #music { caption: "Music"  value: 55 }
+        LabeledSlider #effects { caption: "Effects"  value: 65 }
+        CheckBox #mute { text: "Mute when unfocused" }
+    }
+    VBoxContainer #Controls {
+        LabeledSlider #sensitivity { caption: "Mouse sensitivity"  value: 40 }
+        CheckBox #invert { text: "Invert Y axis" }
+        HBoxContainer #bindings {
+            Label { text: "Jump"  size_flags_horizontal: 3 }
+            Button { text: "Space"  rect_min_size: Vector2(100, 0) }
+        }
+        HBoxContainer {
+            Label { text: "Fire"  size_flags_horizontal: 3 }
+            Button { text: "Mouse 1"  rect_min_size: Vector2(100, 0) }
+        }
+    }
+}
