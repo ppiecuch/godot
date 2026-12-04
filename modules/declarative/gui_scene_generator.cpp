@@ -75,12 +75,8 @@ void GUISceneGenerator::_mark_editable(const String &p_path) {
 
 void GUISceneGenerator::_emit_header(const GUINode &p_node, const String &p_parent_path, int p_index, bool p_new) {
 	nodes += "\n[node name=\"" + p_node.name + "\"";
-	if (p_new) {
-		if (p_node.instance.is_valid()) {
-			// Written after parent so the tag reads like Godot's own output.
-		} else {
-			nodes += " type=\"" + p_node.type + "\"";
-		}
+	if (p_new && p_node.instance.is_null()) {
+		nodes += " type=\"" + p_node.type + "\""; // instances get instance=ExtResource(N) after parent, like Godot's output
 	}
 	if (!p_parent_path.empty()) {
 		nodes += " parent=\"" + p_parent_path + "\"";

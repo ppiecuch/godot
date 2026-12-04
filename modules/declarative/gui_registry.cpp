@@ -223,6 +223,7 @@ Node *GUIRegistry::popup(const String &p_name_or_path, const Dictionary &p_param
 		ERR_FAIL_NULL_V_MSG(tree, nullptr, "GUI.popup() needs a parent node or a running SceneTree.");
 		parent = tree->get_current_scene() ? tree->get_current_scene() : (Node *)tree->get_root();
 	}
+	ERR_FAIL_COND_V_MSG(!parent->is_inside_tree(), nullptr, "GUI.popup(): the parent node must be inside the scene tree.");
 
 	Node *content = instance(p_name_or_path, p_params);
 	if (!content) {

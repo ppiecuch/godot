@@ -360,8 +360,11 @@ void Label::_notification(int p_what) {
 		if (autowrap && !clip) {
 			// The wrapped height depends on the width. Recompute now so the parent container is told when the
 			// minimum height changes, instead of keeping the height from the previous width until something
-			// else forces a re-sort.
-			regenerate_word_cache();
+			// else forces a re-sort. Height-only resizes (the container applying that height) need no re-wrap.
+			const real_t wrap_width = MAX(get_size().width, get_custom_minimum_size().width) - get_stylebox("normal")->get_minimum_size().width;
+			if (wrap_width != word_cache.width) {
+				regenerate_word_cache();
+			}
 		}
 	}
 
