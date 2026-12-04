@@ -113,6 +113,7 @@ protected:
 	void _convert_case(CodeTextEditor::CaseStyle p_case);
 
 	void _validate_script();
+	void _run_text_file_validator();
 
 	void _update_bookmark_list();
 	void _bookmark_item_pressed(int p_idx);

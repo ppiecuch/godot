@@ -37,6 +37,7 @@
 #include "core/os/os.h"
 #include "core/project_settings.h"
 #include "core/version.h"
+#include "editor/editor_file_system.h"
 #include "editor/editor_node.h"
 #include "editor/editor_run_script.h"
 #include "editor/editor_scale.h"
@@ -2024,6 +2025,13 @@ Error ScriptEditor::_save_text_file(Ref<TextFile> p_text_file, const String &p_p
 	}
 
 	_res_saved_callback(sqscr);
+
+	// The text is the source of an imported resource: reimport now instead of on the next focus scan.
+	if (FileAccess::exists(p_path + ".import") && EditorFileSystem::get_singleton()) {
+		Vector<String> files;
+		files.push_back(p_path);
+		EditorFileSystem::get_singleton()->reimport_files(files);
+	}
 	return OK;
 }
 
@@ -2163,6 +2171,13 @@ bool ScriptEditor::edit(const RES &p_resource, int p_line, int p_col, bool p_gra
 			if (script != nullptr && !highlighter_set) {
 				List<String> languages = highlighter->get_supported_languages();
 				if (languages.find(script->get_language()->get_name())) {
+					se->set_syntax_highlighter(highlighter);
+					highlighter_set = true;
+				}
+			} else if (script == nullptr && !highlighter_set && Object::cast_to<TextFile>(*p_resource)) {
+				// Text files: a highlighter may list file extensions among its supported languages.
+				List<String> languages = highlighter->get_supported_languages();
+				if (languages.find(p_resource->get_path().get_extension().to_lower())) {
 					se->set_syntax_highlighter(highlighter);
 					highlighter_set = true;
 				}
@@ -3063,6 +3078,41 @@ void ScriptEditor::_open_script_request(const String &p_path) {
 		script_editor->edit(text_file, false);
 		return;
 	}
+}
+
+void ScriptEditor::register_text_source_extension(const String &p_extension) {
+	text_source_extensions.insert(p_extension.to_lower());
+}
+
+void ScriptEditor::unregister_text_source_extension(const String &p_extension) {
+	text_source_extensions.erase(p_extension.to_lower());
+}
+
+bool ScriptEditor::is_text_source_extension(const String &p_extension) const {
+	return text_source_extensions.has(p_extension.to_lower());
+}
+
+bool ScriptEditor::open_text_file(const String &p_path, int p_line, int p_col) {
+	Error err;
+	Ref<TextFile> text_file = _load_text_file(p_path, &err);
+	if (text_file.is_null()) {
+		return false;
+	}
+	EditorNode::get_singleton()->set_visible_editor(EditorNode::EDITOR_SCRIPT);
+	return edit(text_file, p_line, p_col);
+}
+
+void ScriptEditor::register_text_file_validator(const String &p_extension, TextFileValidatorFunc p_func) {
+	text_file_validators[p_extension.to_lower()] = p_func;
+}
+
+void ScriptEditor::unregister_text_file_validator(const String &p_extension) {
+	text_file_validators.erase(p_extension.to_lower());
+}
+
+ScriptEditor::TextFileValidatorFunc ScriptEditor::get_text_file_validator(const String &p_extension) const {
+	const Map<String, TextFileValidatorFunc>::Element *E = text_file_validators.find(p_extension.to_lower());
+	return E ? E->get() : nullptr;
 }
 
 int ScriptEditor::syntax_highlighters_func_count = 0;

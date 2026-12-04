@@ -357,6 +357,12 @@ void Label::_notification(int p_what) {
 
 	else if (p_what == NOTIFICATION_RESIZED) {
 		word_cache_dirty = true;
+		if (autowrap && !clip) {
+			// The wrapped height depends on the width. Recompute now so the parent container is told when the
+			// minimum height changes, instead of keeping the height from the previous width until something
+			// else forces a re-sort.
+			regenerate_word_cache();
+		}
 	}
 
 	else if (p_what == NOTIFICATION_INTERNAL_PROCESS) {
@@ -609,12 +615,13 @@ Label::WordCache Label::calculate_word_cache(const Ref<Font> &font, const String
 			cache.total_char_cache++;
 
 			// allow autowrap to cut words when they exceed line width
-			if (autowrap && (current_word_size > word_cache.width)) {
+			// (cache.width, not the word_cache member: that still holds the previous cache's width.)
+			if (autowrap && (current_word_size > cache.width)) {
 				separatable = true;
 			}
 		}
 
-		if ((autowrap && (line_width - horizontal_spacing >= word_cache.width) && ((last && last->char_pos >= 0) || separatable)) || insert_newline) {
+		if ((autowrap && (line_width - horizontal_spacing >= cache.width) && ((last && last->char_pos >= 0) || separatable)) || insert_newline) {
 			if (separatable) {
 				if (current_word_size > 0) {
 					WordList *wc = memnew(WordList);

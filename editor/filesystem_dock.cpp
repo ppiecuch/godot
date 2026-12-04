@@ -45,6 +45,7 @@
 #include "editor_scale.h"
 #include "editor_settings.h"
 #include "import_dock.h"
+#include "plugins/script_editor_plugin.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/packed_scene.h"
 
@@ -956,7 +957,10 @@ void FileSystemDock::_select_file(const String &p_path, bool p_select_in_favorit
 			}
 		}
 
-		if (ResourceLoader::get_resource_type(fpath) == "PackedScene") {
+		if (ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->is_text_source_extension(fpath.get_extension())) {
+			// Registered text source (e.g. an imported .gui): edit the text, not the imported resource.
+			ScriptEditor::get_singleton()->open_text_file(fpath);
+		} else if (ResourceLoader::get_resource_type(fpath) == "PackedScene") {
 			editor->open_request(fpath);
 		} else {
 			editor->load_resource(fpath);

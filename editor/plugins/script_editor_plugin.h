@@ -413,6 +413,15 @@ class ScriptEditor : public PanelContainer {
 
 	static ScriptEditor *script_editor;
 
+public:
+	// Validates the text of a non-script text file. Returns true when valid; otherwise fills
+	// r_line/r_column (1-based) and r_message.
+	typedef bool (*TextFileValidatorFunc)(const String &p_text, const String &p_path, int &r_line, int &r_column, String &r_message);
+
+private:
+	Set<String> text_source_extensions;
+	Map<String, TextFileValidatorFunc> text_file_validators;
+
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
@@ -463,6 +472,19 @@ public:
 
 	static void register_create_syntax_highlighter_function(CreateSyntaxHighlighterFunc p_func);
 	static void register_create_script_editor_function(CreateScriptEditorFunc p_func);
+
+	// Text sources: files of an imported type (e.g. a module's own format) whose source is edited
+	// as text here. Opening one from the FileSystem dock opens the text instead of the imported resource.
+	void register_text_source_extension(const String &p_extension);
+	void unregister_text_source_extension(const String &p_extension);
+	bool is_text_source_extension(const String &p_extension) const;
+	bool open_text_file(const String &p_path, int p_line = -1, int p_col = 0);
+	ScriptEditorBase *get_current_editor() const { return _get_current_editor(); }
+
+	// Live validation for text files of a given extension (shown in the editor's error bar).
+	void register_text_file_validator(const String &p_extension, TextFileValidatorFunc p_func);
+	void unregister_text_file_validator(const String &p_extension);
+	TextFileValidatorFunc get_text_file_validator(const String &p_extension) const;
 
 	ScriptEditor(EditorNode *p_editor);
 	~ScriptEditor();

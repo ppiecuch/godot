@@ -190,6 +190,8 @@ void TextEditor::set_edited_resource(const RES &p_res) {
 
 	emit_signal("name_changed");
 	code_editor->update_line_and_column();
+
+	validate();
 }
 
 void TextEditor::enable_editor() {
@@ -231,7 +233,35 @@ void TextEditor::reload_text() {
 	code_editor->update_line_and_column();
 }
 
+// Runs the validator registered for this file's extension, if any (see
+// ScriptEditor::register_text_file_validator), and shows its result in the error bar.
+void TextEditor::_run_text_file_validator() {
+	ScriptEditor::TextFileValidatorFunc validator = nullptr;
+	if (text_file.is_valid() && ScriptEditor::get_singleton()) {
+		validator = ScriptEditor::get_singleton()->get_text_file_validator(text_file->get_path().get_extension());
+	}
+	if (!validator) {
+		return;
+	}
+	TextEdit *te = code_editor->get_text_edit();
+	int line = 0;
+	int column = 0;
+	String message;
+	bool valid = validator(te->get_text(), text_file->get_path(), line, column, message);
+	if (valid) {
+		code_editor->set_error("");
+	} else {
+		code_editor->set_error(line > 0 ? "error(" + itos(line) + "," + itos(MAX(column, 1)) + "): " + message : message);
+		code_editor->set_error_pos(MAX(line - 1, 0), MAX(column - 1, 0));
+	}
+	for (int i = 0; i < te->get_line_count(); i++) {
+		te->set_line_as_marked(i, !valid && line > 0 && i == line - 1);
+	}
+}
+
 void TextEditor::_validate_script() {
+	_run_text_file_validator();
+
 	emit_signal("name_changed");
 	emit_signal("edited_script_changed");
 }
@@ -710,4 +740,5 @@ TextEditor::~TextEditor() {
 }
 
 void TextEditor::validate() {
+	_run_text_file_validator();
 }
