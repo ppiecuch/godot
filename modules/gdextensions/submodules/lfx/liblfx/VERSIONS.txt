@@ -1,0 +1,7 @@
+liblfx, synced by font-scripts-tools/tools/lfx/sync_to_godot.sh
+  source:  font-scripts-tools/tools/lfx/liblfx @ no commit
+  date:    2026-12-06T18:34:20Z
+  content: sha256 01d7db58b3d63cef (include/ + src/)
+Do not edit these files here: change liblfx and sync again.
+yaml-cpp: the fork's own modules/gdextensions/thirdparty/yaml-cpp.
+photocraft / photosplice: algorithms ported, see NOTICE and third_party/LICENSE-*.

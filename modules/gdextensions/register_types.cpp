@@ -486,6 +486,20 @@ static ImageLoaderThorSVG *image_loader_thor_svg = nullptr;
 static Ref<ResourceFormatLoaderLDR> resource_loader_ldr;
 #endif
 
+#ifdef GDEXT_LFX_ENABLED
+#include "lfx/lfx_godot.h"
+#include "lfx/lfx_preset.h"
+#include "lfx/lfx_renderer.h"
+#include "lfx/lfx_style.h"
+static Ref<ResourceFormatLoaderLfxStyle> lfx_style_loader;
+static Ref<ResourceFormatLoaderLfxPreset> lfx_preset_loader;
+#ifdef TOOLS_ENABLED
+#include "lfx/editor/lfx_editor_plugin.h"
+static Ref<ResourceFormatSaverLfxStyle> lfx_style_saver;
+static Ref<ResourceFormatSaverLfxPreset> lfx_preset_saver;
+#endif
+#endif
+
 #ifdef TOOLS_ENABLED
 static void editor_init_callback() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("GodotErrorHandler", memnew(GodotErrorHandler)));
@@ -536,6 +550,9 @@ static void editor_init_callback() {
 	editor->add_editor_plugin(memnew(RestApiTesterPlugin(editor)));
 #ifdef GDEXT_MATERIAL_SYMBOLS_ENABLED
 	editor->add_editor_plugin(memnew(MaterialSymbolsBrowserPlugin(editor)));
+#endif
+#ifdef GDEXT_LFX_ENABLED
+	editor->add_editor_plugin(memnew(LfxEditorPlugin(editor)));
 #endif
 #ifdef GDEXT_MESHLOD_ENABLED
 	editor->add_editor_plugin(memnew(MeshOptimizePlugin(editor)));
@@ -1109,6 +1126,24 @@ void register_gdextensions_types() {
 	ClassDB::register_class<MeshOptimize>();
 #endif
 
+#ifdef GDEXT_LFX_ENABLED
+	lfx_godot::register_project_settings();
+	ClassDB::register_class<LfxStyle>();
+	ClassDB::register_class<LfxPreset>();
+	ClassDB::register_class<LfxRenderer>();
+	lfx_style_loader.instance();
+	ResourceLoader::add_resource_format_loader(lfx_style_loader);
+	lfx_preset_loader.instance();
+	ResourceLoader::add_resource_format_loader(lfx_preset_loader);
+#ifdef TOOLS_ENABLED
+	lfx_style_saver.instance();
+	ResourceSaver::add_resource_format_saver(lfx_style_saver);
+	lfx_preset_saver.instance();
+	ResourceSaver::add_resource_format_saver(lfx_preset_saver);
+	lfx_register_editor_classes(); // dock classes; the plugin is added in editor_init_callback()
+#endif
+#endif
+
 #ifdef GDEXT_MESHSLICER_ENABLED
 	ClassDB::register_class<Slicer>();
 	ClassDB::register_class<SlicedMesh>();
@@ -1302,5 +1337,17 @@ void unregister_gdextensions_types() {
 #ifdef GDEXT_LDRDRAW_ENABLED
 	ResourceLoader::remove_resource_format_loader(resource_loader_ldr);
 	resource_loader_ldr.unref();
+#endif
+#ifdef GDEXT_LFX_ENABLED
+	ResourceLoader::remove_resource_format_loader(lfx_style_loader);
+	lfx_style_loader.unref();
+	ResourceLoader::remove_resource_format_loader(lfx_preset_loader);
+	lfx_preset_loader.unref();
+#ifdef TOOLS_ENABLED
+	ResourceSaver::remove_resource_format_saver(lfx_style_saver);
+	lfx_style_saver.unref();
+	ResourceSaver::remove_resource_format_saver(lfx_preset_saver);
+	lfx_preset_saver.unref();
+#endif
 #endif
 }

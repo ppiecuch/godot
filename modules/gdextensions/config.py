@@ -6,7 +6,7 @@ def can_build(env, platform):
 
 
 def configure(env):
-    from SCons.Script import Variables, ListVariable, Help, Exit
+    from SCons.Script import Variables, ListVariable, BoolVariable, Help, Exit
 
     # all submodules available in the extensions
     modules = [
@@ -95,6 +95,7 @@ def configure(env):
         "symbolfonts",
         "opensymbols",
         "material_symbols",
+        "lfx",
         "slugfont",
         "generator",
         "ggoxel",
@@ -137,6 +138,14 @@ def configure(env):
             "builds when material_symbols is enabled — without it the module is "
             "disabled at build time. Tools builds ignore this option.",
             "",
+        )
+    )
+    opts.Add(
+        BoolVariable(
+            "lfx_runtime",
+            "Build lfx's runtime classes (LfxStyle, LfxPreset, LfxRenderer) into export templates. "
+            "Editor builds always contain lfx (with its editor dock).",
+            False,
         )
     )
     opts.Update(env)

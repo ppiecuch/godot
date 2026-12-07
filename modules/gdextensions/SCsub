@@ -142,6 +142,7 @@ _module_dir = os.path.relpath(os.path.dirname(File("SCsub").srcnode().abspath), 
 env_module.Append(CPPDEFINES=[("INCBIN_ROOT", '\\"' + _module_dir + '/\\"')])
 
 sources = Glob("*.cpp") + Glob("common/*.cpp") + Glob("core/*.cpp") + Glob("core/*.c")  # Always build core and common
+always_modules = []  # built even when gdext_enable_submodules leaves them out (lfx_runtime=yes)
 
 modules = [
     # A
@@ -314,6 +315,38 @@ if env["tools"]:
             + Glob("thirdparty/qmap/aa2map/**/*.c")
         )
         modules += ["gqmaps"]
+
+# lfx: Photoshop layer styles (lfx-extract's *.lfx.yaml) rendered on TTF/OTF labels. Editor builds get the
+# runtime classes and the editor dock; export templates get the runtime classes only with lfx_runtime=yes
+# (whatever gdext_enable_submodules says). liblfx is vendored in submodules/lfx/liblfx
+# (font-scripts-tools/tools/lfx/sync_to_godot.sh); its nested sources are listed here, the Godot glue in
+# submodules/lfx/*.cpp is picked up by the module loop below.
+lfx_build = (env["tools"] and is_enabled("lfx")) or (not env["tools"] and env.get("lfx_runtime", False))
+if lfx_build and not env["module_freetype_enabled"]:
+    print("(GDextensions) lfx needs the freetype module: lfx disabled.")
+    lfx_build = False
+if lfx_build and env["disable_exceptions"]:
+    # The fork's yaml-cpp crashes (CRASH_NOW_MSG) instead of throwing when exceptions are off.
+    if not env["tools"]:
+        print("(GDextensions) lfx_runtime=yes needs exception handling (yaml-cpp): build with disable_exceptions=no.")
+        Exit(255)
+    print("(GDextensions) lfx needs exception handling (yaml-cpp): lfx disabled with disable_exceptions=yes.")
+    lfx_build = False
+if lfx_build:
+    modules += ["lfx"]
+    always_modules += ["lfx"]
+    env_module.Prepend(CPPPATH=["submodules/lfx/liblfx/include", "thirdparty/yaml-cpp/include"])
+    env_module.Append(CPPDEFINES=["LFX_WITH_FREETYPE", "LFX_GODOT"])
+    lfx_dir = "submodules/lfx/liblfx/src/"
+    sources += Glob(lfx_dir + "core/*.cpp") + Glob(lfx_dir + "text/*.cpp")
+    # Not io/fnt.cpp (no bitmap fonts) and not io/image_io.cpp (stb): PNG goes through Godot's Image.
+    sources += [lfx_dir + "io/yaml_style.cpp", lfx_dir + "io/yaml_preset.cpp", lfx_dir + "io/ttf.cpp"]
+    if env["tools"]:
+        sources += Glob("submodules/lfx/editor/*.cpp")
+    if not (env["tools"] and is_enabled("yaml")):
+        # yaml-cpp is otherwise only built by the tools-only 'yaml' submodule.
+        thirdparty_sources += Glob("thirdparty/yaml-cpp/src/*.cpp")
+        env_module.Append(CPPDEFINES=["YAML_CPP_STATIC_DEFINE"])
 
 if is_enabled("anttweakbar"):
     thirdparty_sources += ["thirdparty/anttweakbar/AntTweakBar.cpp"]
@@ -1315,7 +1348,7 @@ if is_enabled("tileengine"):
 
 active_modules = ["core"]
 for m in modules:
-    if is_enabled(m):
+    if is_enabled(m) or m in always_modules:
         files = Glob("submodules/%s/*.cpp" % m) + Glob("submodules/%s/*.c" % m)
         sources += [f for f in files if str(f) not in ignore]
         active_modules.append(m)
