@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AlBitmapGfxNode" inherits="Node2D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws a [GdAlBitmapGfx] as a texture.
+	</brief_description>
+	<description>
+		Shows [member bitmap] as a texture, centered or from its top-left corner. Only the rows that changed since the last upload are sent to the GPU.
+		With [member auto_update] the bitmap is compared with the texture every frame. For a large bitmap that changes rarely, turn it off and call [method mark_dirty] after drawing (or [method update_texture] to upload at once).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_texture" qualifiers="const">
+			<return type="ImageTexture" />
+			<description>
+				The texture holding the bitmap (null until the first upload).
+			</description>
+		</method>
+		<method name="mark_dirty">
+			<return type="void" />
+			<description>
+				Uploads the changed rows on the next frame.
+			</description>
+		</method>
+		<method name="update_texture">
+			<return type="int" />
+			<description>
+				Uploads now. Returns the number of rows sent (0 = nothing changed).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_update" type="bool" setter="set_auto_update" getter="is_auto_update" default="true">
+			Compare the bitmap with the texture every frame. When off, call [method mark_dirty] after drawing.
+		</member>
+		<member name="bitmap" type="GdAlBitmapGfx" setter="set_bitmap" getter="get_bitmap">
+			The bitmap to show (set from scripts; [GdAlBitmapGfx] is not a resource).
+		</member>
+		<member name="centered" type="bool" setter="set_centered" getter="is_centered" default="true">
+			Draw the texture centered on the node.
+		</member>
+		<member name="texture_flags" type="int" setter="set_texture_flags" getter="get_texture_flags" default="4">
+			[enum Texture.Flags] of the texture. Use 0 for crisp pixel art.
+		</member>
+	</members>
+	<constants>
+	</constants>
+</class>

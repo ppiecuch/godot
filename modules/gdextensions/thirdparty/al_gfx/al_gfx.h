@@ -9,6 +9,16 @@
 #include <string.h>
 #include <time.h>
 
+/* Linking into a program that has its own `line`, `blit`, `screen` ...
+ * (a game engine): every external symbol becomes algfx_<name>. The system
+ * headers the sources use come first, so the renames never reach them. */
+#ifdef AL_PREFIX_SYMBOLS
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "al_prefix.h"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -463,6 +473,9 @@ AL_INLINE(void, bmp_write24, (uintptr_t addr, int c), {
 #define ALLEGRO_DATE_STR "2019"
 #define ALLEGRO_DATE 20190303 /* yyyymmdd */
 
+/* this distribution's own version (ALGFX_VERSION_STR) */
+#include "al_version.h"
+
 /** Globals **/
 
 #ifndef TRUE
@@ -470,24 +483,44 @@ AL_INLINE(void, bmp_write24, (uintptr_t addr, int c), {
 #define FALSE 0
 #endif
 
+/* C: Allegro's own versions, always. C++ (an engine binding including this
+ * after its own headers): a definition that already exists is kept, so this
+ * header never changes what the engine's MIN / CLAMP / SGN ... mean in the
+ * rest of its file (Allegro's CLAMP is (min, value, max), Godot's is
+ * (value, min, max)). Nothing below this point uses them. */
+#if !defined(__cplusplus)
 #undef MIN
 #undef MAX
 #undef MID
+#undef CLAMP
+#undef ABS
+#undef SGN
+#endif
 
+#ifndef MIN
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
+#endif
+#ifndef MAX
 #define MAX(x, y) (((x) > (y)) ? (x) : (y))
+#endif
 
 /* Returns the median of x, y, z */
+#ifndef MID
 #define MID(x, y, z) ((x) > (y) ? ((y) > (z) ? (y) : ((x) > (z) ? (z) : (x))) : ((y) > (z) ? ((z) > (x) ? (z) : (x)) : (y)))
+#endif
 
 /* Optimized version of MID for when x <= z. */
+#ifndef CLAMP
 #define CLAMP(x, y, z) MAX((x), MIN((y), (z)))
+#endif
 
-#undef ABS
+#ifndef ABS
 #define ABS(x) (((x) >= 0) ? (x) : (-(x)))
+#endif
 
-#undef SGN
+#ifndef SGN
 #define SGN(x) (((x) >= 0) ? 1 : -1)
+#endif
 
 #define AL_PI 3.14159265358979323846
 
@@ -508,7 +541,12 @@ AL_VAR(int *, allegro_errno);
 struct RGB;
 struct AL_FILE;
 
-AL_FUNC(struct AL_FILE *, al_io_fopen, (AL_CONST char *filename, AL_CONST char *mode));
+/* Read a block of memory (not copied; it must outlive the AL_FILE). */
+AL_FUNC(struct AL_FILE *, al_io_open_memory, (AL_CONST void *data, long size));
+/* Write into a growable memory buffer; read it back with al_io_buffer_data
+ * (valid until al_io_fclose). */
+AL_FUNC(struct AL_FILE *, al_io_open_buffer, (void));
+AL_FUNC(AL_CONST void *, al_io_buffer_data, (struct AL_FILE * f, long *size));
 AL_FUNC(int, al_io_fclose, (struct AL_FILE * f));
 AL_FUNC(int, al_io_fseek, (struct AL_FILE * f, int offset));
 AL_FUNC(int, al_io_feof, (struct AL_FILE * f));
@@ -523,9 +561,7 @@ AL_FUNC(long, al_io_fwrite, (AL_CONST void *p, long n, struct AL_FILE *f));
  * Datafile access routines.
  */
 
-AL_FUNC(struct BITMAP *, load_tga, (AL_CONST char *filename, struct RGB *pal));
 AL_FUNC(struct BITMAP *, load_tga_pf, (struct AL_FILE * f, struct RGB *pal));
-AL_FUNC(int, save_tga, (AL_CONST char *filename, struct BITMAP *bmp, AL_CONST struct RGB *pal));
 AL_FUNC(int, save_tga_pf, (struct AL_FILE * f, struct BITMAP *bmp, AL_CONST struct RGB *pal));
 
 /*
@@ -564,7 +600,7 @@ AL_INLINE(double, fixtof, (fixed x), {
 })
 
 AL_INLINE(fixed, fixadd, (fixed x, fixed y), {
-	fixed result = x + y;
+	fixed result = (fixed)((uint32_t)x + (uint32_t)y); /* wrap without signed-overflow UB */
 
 	if (result >= 0) {
 		if ((x < 0) && (y < 0)) {
@@ -582,7 +618,7 @@ AL_INLINE(fixed, fixadd, (fixed x, fixed y), {
 })
 
 AL_INLINE(fixed, fixsub, (fixed x, fixed y), {
-	fixed result = x - y;
+	fixed result = (fixed)((uint32_t)x - (uint32_t)y); /* wrap without signed-overflow UB */
 
 	if (result >= 0) {
 		if ((x < 0) && (y > 0)) {
@@ -661,7 +697,7 @@ AL_INLINE(int, fixceil, (fixed x), {
 })
 
 AL_INLINE(fixed, itofix, (int x), {
-	return x << 16;
+	return (fixed)((unsigned int)x << 16); /* avoid UB on negative x */
 })
 
 AL_INLINE(int, fixtoi, (fixed x), {
@@ -1065,10 +1101,10 @@ AL_INLINE(int, makecol32, (int r, int g, int b), {
 })
 
 AL_INLINE(int, makeacol32, (int r, int g, int b, int a), {
-	return ((r << _rgb_r_shift_32) |
-			(g << _rgb_g_shift_32) |
-			(b << _rgb_b_shift_32) |
-			(a << _rgb_a_shift_32));
+	return (int)(((unsigned int)r << _rgb_r_shift_32) | /* unsigned: alpha >= 128 */
+				 ((unsigned int)g << _rgb_g_shift_32) | /* reaches the sign bit   */
+				 ((unsigned int)b << _rgb_b_shift_32) |
+				 ((unsigned int)a << _rgb_a_shift_32));
 })
 AL_INLINE(int, getr8, (int c), { return _rgb_scale_6[(int)_current_palette[c].r]; })
 AL_INLINE(int, getg8, (int c), { return _rgb_scale_6[(int)_current_palette[c].g]; })
@@ -1389,9 +1425,6 @@ AL_INLINE(int, _default_ds, (void), { return 0; })
 typedef AL_METHOD(uintptr_t, _BMP_BANK_SWITCHER, (BITMAP * bmp, int lyne));
 typedef AL_METHOD(void, _BMP_UNBANK_SWITCHER, (BITMAP * bmp));
 
-typedef AL_METHOD(uintptr_t, _BMP_BANK_SWITCHER, (BITMAP * bmp, int lyne));
-typedef AL_METHOD(void, _BMP_UNBANK_SWITCHER, (BITMAP * bmp));
-
 AL_INLINE(uintptr_t, bmp_write_line, (BITMAP * bmp, int lyne), {
 	return (uintptr_t)bmp->line[lyne];
 })
@@ -1538,9 +1571,13 @@ AL_VAR(int, _scratch_mem_size);
 AL_INLINE(void, _grow_scratch_mem, (int size),
 		{
 			if (size > _scratch_mem_size) {
+				void *p;
 				size = (size + 1023) & 0xFFFFFC00;
-				_scratch_mem = _AL_REALLOC(_scratch_mem, size);
-				_scratch_mem_size = size;
+				p = _AL_REALLOC(_scratch_mem, size);
+				if (p) { /* on failure the old block and size stay valid */
+					_scratch_mem = p;
+					_scratch_mem_size = size;
+				}
 			}
 		})
 
@@ -1567,6 +1604,14 @@ typedef struct FONT_GLYPH /* a single monochrome font character */
 	short w, h;
 	ZERO_SIZE_ARRAY(unsigned char, dat);
 } FONT_GLYPH;
+
+/* Static glyph data: initialising FONT_GLYPH's flexible dat[] is a GNU
+ * extension (MSVC's C compiler rejects it), so font tables declare each
+ * glyph as a complete type of the same layout and store a cast pointer:
+ *   static AL_FONT_GLYPH(8) g = { 8, 8, { 0x18, ... } };
+ *   static FONT_GLYPH *glyphs[] = { AL_GLYPH_PTR(g), ... }; */
+#define AL_FONT_GLYPH(nbytes) struct { short w, h; unsigned char dat[nbytes]; }
+#define AL_GLYPH_PTR(g) ((FONT_GLYPH *)(void *)&(g))
 
 struct FONT_VTABLE;
 
@@ -1713,6 +1758,22 @@ AL_VAR(int, _blender_col_32);
 AL_VAR(int, _blender_alpha);
 
 AL_FUNC(unsigned long, _blender_black, (unsigned long x, unsigned long y, unsigned long n));
+
+/* The global drawing state (colour depth, drawing mode + pattern, blender),
+ * saved and restored as a whole. Code sharing al_gfx with other users (an
+ * engine binding, a GUI host) brackets its drawing with these so neither
+ * sees the other's xor / trans mode, blender or depth. */
+typedef struct AL_GFX_STATE {
+	int color_depth;
+	int mode, x_anchor, y_anchor; /* not "drawing_mode": AL_PREFIX_SYMBOLS would rename a member named like a function */
+	unsigned int x_mask, y_mask;
+	BITMAP *pattern;
+	BLENDER_FUNC b15, b16, b24, b32, b15x, b16x, b24x;
+	int col15, col16, col24, col32, alpha;
+} AL_GFX_STATE;
+
+AL_FUNC(void, al_gfx_state_save, (AL_GFX_STATE * s));
+AL_FUNC(void, al_gfx_state_restore, (const AL_GFX_STATE *s));
 
 #ifdef ALLEGRO_COLOR16
 
@@ -2338,6 +2399,13 @@ AL_FUNC(void, do_arc, (struct BITMAP * bmp, int x, int y, fixed ang1, fixed ang2
 AL_FUNC(void, _soft_arc, (struct BITMAP * bmp, int x, int y, fixed ang1, fixed ang2, int r, int color));
 AL_FUNC(void, calc_spline, (AL_CONST int points[8], int npts, int *x, int *y));
 AL_FUNC(void, _soft_spline, (struct BITMAP * bmp, AL_CONST int points[8], int color));
+/* Bezigons: closed shapes with cubic Bezier edges through n nodes (x, y
+   pairs). curviness: one per node, 0 = sharp corner, 0.25 = round (NULL = 0.25
+   for all). quality: vertices per edge, 1..256 (1 = the plain polygon).
+   calc_bezigon writes n * quality x, y pairs into out and returns that count. */
+AL_FUNC(int, calc_bezigon, (int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int *out));
+AL_FUNC(void, bezigon, (struct BITMAP * bmp, int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int color));
+AL_FUNC(void, bezigon_outline, (struct BITMAP * bmp, int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int color));
 AL_FUNC(void, _soft_floodfill, (struct BITMAP * bmp, int x, int y, int color));
 AL_FUNC(void, blit, (struct BITMAP * source, struct BITMAP *dest, int source_x, int source_y, int dest_x, int dest_y, int width, int height));
 AL_FUNC(void, masked_blit, (struct BITMAP * source, struct BITMAP *dest, int source_x, int source_y, int dest_x, int dest_y, int width, int height));

@@ -1,0 +1,1 @@
+-DAL_PREFIX_SYMBOLS -DGUI_HAVE_allegro -DGUI_HAVE_allegro12 -DGUI_HAVE_mac6 -DGUI_HAVE_mac9 -DGUI_HAVE_retro95 -DGUI_HAVE_retrodesktop -DGUI_HAVE_simpleui -DGUI_HAVE_atari_tos -DGUI_HAVE_cassette -DGUI_HAVE_classickit

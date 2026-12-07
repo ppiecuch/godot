@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AlBitmapGfx" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Factory and conversions for [GdAlBitmapGfx] (singleton).
+	</brief_description>
+	<description>
+		Creates bitmaps, converts between [Image] and [GdAlBitmapGfx], loads and saves TGA images (through [File], so [code]res://[/code] and [code]user://[/code] paths work, or from memory), builds fonts from bitmaps and manages the 8-bit palette.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="calc_bezigon">
+			<return type="PoolVector2Array" />
+			<argument index="0" name="nodes" type="PoolVector2Array" />
+			<argument index="1" name="curviness" type="Variant" default="0.25" />
+			<argument index="2" name="quality" type="int" default="16" />
+			<description>
+				Returns the polygon [method GdAlBitmapGfx.bezigon] fills: [code]quality[/code] vertices per edge, the first of each being its node. Useful for a [Polygon2D] or a collision shape.
+			</description>
+		</method>
+		<method name="create_bitmap">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="width" type="int" />
+			<argument index="1" name="height" type="int" />
+			<description>
+				Creates a bitmap of the default depth ([method set_color_depth], 32 at start).
+			</description>
+		</method>
+		<method name="create_bitmap_ex">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="color_depth" type="int" />
+			<argument index="1" name="width" type="int" />
+			<argument index="2" name="height" type="int" />
+			<description>
+				Creates a bitmap of depth 8, 15, 16, 24 or 32.
+			</description>
+		</method>
+		<method name="font_from_bitmap">
+			<return type="GdAlFont" />
+			<argument index="0" name="bitmap" type="GdAlBitmapGfx" />
+			<description>
+				Builds a font from a bitmap of character cells separated by a border color (yellow in truecolor, 255 in 8-bit).
+			</description>
+		</method>
+		<method name="from_image">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="image" type="Image" />
+			<argument index="1" name="color_depth" type="int" default="0" />
+			<description>
+				Converts an [Image]. With [code]color_depth[/code] 0 the result is 32-bit with [member GdAlBitmapGfx.keep_alpha] set; any other depth converts the pixels (8-bit: nearest palette color).
+			</description>
+		</method>
+		<method name="generate_332_palette">
+			<return type="PoolColorArray" />
+			<description>
+				Sets and returns a palette with 3 bits of red, 3 of green and 2 of blue.
+			</description>
+		</method>
+		<method name="generate_optimized_palette">
+			<return type="PoolColorArray" />
+			<argument index="0" name="bitmap" type="GdAlBitmapGfx" />
+			<description>
+				Returns a palette suited to a truecolor bitmap (pass it to [method set_palette]).
+			</description>
+		</method>
+		<method name="get_color_depth" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the depth of [method create_bitmap].
+			</description>
+		</method>
+		<method name="get_palette" qualifiers="const">
+			<return type="PoolColorArray" />
+			<description>
+				Returns the 256 colors of the 8-bit palette.
+			</description>
+		</method>
+		<method name="get_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the version of the al_gfx / al_gui library linked in, e.g. [code]"1.1.0"[/code]. Its changes are listed in [code]thirdparty/al_gfx/CHANGELOG.md[/code].
+			</description>
+		</method>
+		<method name="get_version_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]version[/code], [code]major[/code], [code]minor[/code], [code]patch[/code], [code]number[/code] (0xMMmmpp), [code]allegro[/code] (the Allegro version the library is built from, 4.4.3) and [code]gui[/code] (the version al_gui reports; it equals [code]version[/code] unless the build is stale).
+			</description>
+		</method>
+		<method name="load_bitmap_font">
+			<return type="GdAlFont" />
+			<argument index="0" name="path" type="String" />
+			<description>
+				Loads an image file and builds a font from it (see [method font_from_bitmap]).
+			</description>
+		</method>
+		<method name="load_tga">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="path" type="String" />
+			<description>
+				Loads a TGA file. A 32-bit TGA gives a bitmap with [member GdAlBitmapGfx.keep_alpha] set.
+			</description>
+		</method>
+		<method name="load_tga_from_buffer">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="data" type="PoolByteArray" />
+			<description>
+				Decodes TGA bytes; null if the data is not a valid TGA.
+			</description>
+		</method>
+		<method name="save_tga">
+			<return type="int" enum="Error" />
+			<argument index="0" name="path" type="String" />
+			<argument index="1" name="bitmap" type="GdAlBitmapGfx" />
+			<description>
+				Writes a TGA file. A 32-bit bitmap without [member GdAlBitmapGfx.keep_alpha] is written as 24-bit.
+			</description>
+		</method>
+		<method name="save_tga_to_buffer">
+			<return type="PoolByteArray" />
+			<argument index="0" name="bitmap" type="GdAlBitmapGfx" />
+			<description>
+				Encodes a bitmap as TGA bytes (see [method save_tga]).
+			</description>
+		</method>
+		<method name="set_color_depth">
+			<return type="void" />
+			<argument index="0" name="depth" type="int" />
+			<description>
+				Default depth of [method create_bitmap]. Colors are always converted with the target bitmap's own depth.
+			</description>
+		</method>
+		<method name="set_palette">
+			<return type="void" />
+			<argument index="0" name="colors" type="PoolColorArray" />
+			<description>
+				Sets the 8-bit palette (up to 256 colors; the rest become black). Shared by every 8-bit bitmap.
+			</description>
+		</method>
+	</methods>
+	<constants>
+	</constants>
+</class>

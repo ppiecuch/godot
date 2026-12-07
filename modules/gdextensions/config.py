@@ -75,7 +75,7 @@ def configure(env):
         "iap",
         # rendering extensions
         "thorvg",
-        "albmpgfx",
+        "algfx",
         "canvasraster",
         "polyvector",
         "vaserenderer",
@@ -124,6 +124,14 @@ def configure(env):
     )
     opts.Add(
         (
+            "algui_theme",
+            "al_gui themes linked into export templates: 'all' or one id (allegro, allegro12, mac6, mac9, retro95, "
+            "retrodesktop, simpleui, atari_tos, cassette, classickit). Editor builds always link all.",
+            "all",
+        )
+    )
+    opts.Add(
+        (
             "gdext_material_symbols_subset",
             "Path to a Material Symbols subset manifest. Required for non-tools "
             "builds when material_symbols is enabled — without it the module is "
@@ -135,7 +143,7 @@ def configure(env):
 
 
 def get_doc_path():
-    return "doc"
+    return "doc_classes"
 
 
 def get_doc_classes():
@@ -147,4 +155,11 @@ def get_doc_classes():
         "NoiseTexture",
         "KomsoftGw",
         "KomsoftGwNode",
+        "AlBitmapGfx",
+        "AlBitmapGfxNode",
+        "GdAlBitmapGfx",
+        "GdAlFont",
+        "GdAlRleSprite",
+        "AlGuiControl",
+        "AlGuiScript",
     ]

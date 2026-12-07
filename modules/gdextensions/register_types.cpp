@@ -97,8 +97,11 @@ INCBIN(slate_ttf, "resources/slate.ttf");
 #include "editor/sprite_quick_offset_plugin.h"
 #endif
 
-#ifdef GDEXT_ALBMPGFX_ENABLED
-#include "albmpgfx/gdal_bitmap_gfx.h"
+#ifdef GDEXT_ALGFX_ENABLED
+#include "algfx/albmp/albmp_bitmap_gfx.h"
+#include "algfx/algui/algui_control.h"
+#include "algfx/algui/algui_editor.h"
+#include "algfx/algui/algui_script.h"
 #endif
 
 #ifdef GDEXT_ANTTWEAKBAR_ENABLED
@@ -547,6 +550,9 @@ static void editor_init_callback() {
 	editor->add_editor_plugin(memnew(PowerStationEditorPlugin(editor)));
 	editor->add_editor_plugin(memnew(EditorIconPreview(editor)));
 	editor->add_editor_plugin(memnew(SpriteQuickOffsetPlugin(editor)));
+#ifdef GDEXT_ALGFX_ENABLED
+	editor->add_editor_plugin(memnew(AlGuiEditorPlugin(editor)));
+#endif
 	editor->add_editor_plugin(memnew(AtlasInfoEditorPlugin(editor)));
 }
 #endif // TOOLS_ENABLED
@@ -573,12 +579,22 @@ void register_gdextensions_types() {
 #ifdef GDEXT_QUROBULLET_ENABLED
 	register_qurobullet();
 #endif
-#ifdef GDEXT_ALBMPGFX_ENABLED
+#ifdef GDEXT_ALGFX_ENABLED
 	ClassDB::register_class<GdAlFont>();
 	ClassDB::register_class<GdAlRleSprite>();
 	ClassDB::register_class<GdAlBitmapGfx>();
 	ClassDB::register_class<AlBitmapGfxNode>();
+	ClassDB::register_class<AlBitmapGfx>();
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AlBitmapGfx", memnew(AlBitmapGfx)));
+	ClassDB::register_class<AlGuiScript>();
+	ClassDB::register_class<AlGuiControl>();
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_editor_hint()) {
+		Ref<ResourceImporterAlGuiScript> algui_import;
+		algui_import.instance();
+		ResourceFormatImporter::get_singleton()->add_importer(algui_import);
+	}
+#endif
 #endif
 #ifdef GDEXT_ANTTWEAKBAR_ENABLED
 	ClassDB::register_class<TweakBar>();
@@ -1179,7 +1195,7 @@ void unregister_gdextensions_types() {
 #ifdef GDEXT_QUROBULLET_ENABLED
 	unregister_qurobullet();
 #endif
-#ifdef GDEXT_ALBMPGFX_ENABLED
+#ifdef GDEXT_ALGFX_ENABLED
 	RemoveSingleton(AlBitmapGfx);
 #endif
 #ifdef GDEXT_BLITTER_ENABLED

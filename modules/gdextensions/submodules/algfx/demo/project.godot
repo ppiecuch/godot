@@ -1,0 +1,24 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=4
+
+[application]
+
+config/name="al_gui demo"
+config/description="AlGuiControl (al_gui resource scripts, themes) and GdAlBitmapGfx drawing."
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/width=720
+window/size/height=440
+
+[rendering]
+
+environment/default_clear_color=Color( 0.12, 0.13, 0.16, 1 )

@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -114,7 +115,7 @@ static void blit_from_256(BITMAP *src, BITMAP *dest, int s_x, int s_y, int d_x, 
 						int r = getr##sbits(c);                            \
 						int g = getg##sbits(c);                            \
 						int b = getb##sbits(c);                            \
-						int c = MAKECOL;                                   \
+						c = MAKECOL;                                       \
 						if (c == dest_mask)                                \
 							c = rc;                                        \
 					}                                                      \
@@ -714,7 +715,7 @@ void set_palette_range(AL_CONST PALETTE p, int from, int to, int vsync) {
 			palette_color[c] = makecol(_rgb_scale_6[p[c].r], _rgb_scale_6[p[c].g], _rgb_scale_6[p[c].b]);
 	}
 
-	_current_palette_changed = 0xFFFFFFFF & ~(1 << (_color_depth - 1));
+	_current_palette_changed = 0xFFFFFFFF & ~(1u << (_color_depth - 1));
 }
 
 /* previous palette, so the image loaders can restore it when they are done */
@@ -743,7 +744,7 @@ void select_palette(AL_CONST PALETTE p) {
 
 	_got_prev_current_palette = TRUE;
 
-	_current_palette_changed = 0xFFFFFFFF & ~(1 << (_color_depth - 1));
+	_current_palette_changed = 0xFFFFFFFF & ~(1u << (_color_depth - 1));
 }
 
 /* unselect_palette:
@@ -761,7 +762,7 @@ void unselect_palette(void) {
 	ASSERT(_got_prev_current_palette == TRUE);
 	_got_prev_current_palette = FALSE;
 
-	_current_palette_changed = 0xFFFFFFFF & ~(1 << (_color_depth - 1));
+	_current_palette_changed = 0xFFFFFFFF & ~(1u << (_color_depth - 1));
 }
 
 /* _palette_expansion_table:
@@ -789,7 +790,7 @@ static int *palette_expansion_table(int bpp) {
 			return NULL;
 	}
 
-	if (_current_palette_changed & (1 << (bpp - 1))) {
+	if (_current_palette_changed & (1u << (bpp - 1))) {
 		for (c = 0; c < PAL_SIZE; c++) {
 			table[c] = makecol_depth(bpp,
 					_rgb_scale_6[_current_palette[c].r],
@@ -797,7 +798,7 @@ static int *palette_expansion_table(int bpp) {
 					_rgb_scale_6[_current_palette[c].b]);
 		}
 
-		_current_palette_changed &= ~(1 << (bpp - 1));
+		_current_palette_changed &= ~(1u << (bpp - 1));
 	}
 
 	return table;
@@ -1940,11 +1941,11 @@ static void fill_edge_structure(POLYGON_EDGE *edge, AL_CONST int *i1, AL_CONST i
 
 	edge->top = i1[1];
 	edge->bottom = i2[1];
-	edge->x = (i1[0] << POLYGON_FIX_SHIFT) + (1 << (POLYGON_FIX_SHIFT - 1));
+	edge->x = (i1[0] * (1 << POLYGON_FIX_SHIFT)) + (1 << (POLYGON_FIX_SHIFT - 1));
 	if (i2[1] != i1[1]) {
-		edge->dx = ((i2[0] - i1[0]) << POLYGON_FIX_SHIFT) / (i2[1] - i1[1]);
+		edge->dx = ((i2[0] - i1[0]) * (1 << POLYGON_FIX_SHIFT)) / (i2[1] - i1[1]);
 	} else {
-		edge->dx = ((i2[0] - i1[0]) << POLYGON_FIX_SHIFT) << 1;
+		edge->dx = (i2[0] - i1[0]) * (1 << (POLYGON_FIX_SHIFT + 1));
 	}
 	edge->w = MAX(ABS(edge->dx) - 1, 0);
 	edge->prev = NULL;
@@ -2197,7 +2198,7 @@ int _fill_3d_edge_structure(POLYGON_EDGE *edge, AL_CONST V3D *v1, AL_CONST V3D *
 		return 0;
 
 	h = v2->y - v1->y;
-	step = (edge->top << 16) - v1->y;
+	step = itofix(edge->top) - v1->y;
 
 	edge->dx = fixdiv(v2->x - v1->x, h);
 	edge->x = v1->x + fixmul(step, edge->dx);
@@ -2331,7 +2332,7 @@ int _fill_3d_edge_structure_f(POLYGON_EDGE *edge, AL_CONST V3D_f *v1, AL_CONST V
 
 	h1 = 1.0 / (v2->y - v1->y);
 	h = ftofix(v2->y - v1->y);
-	step = (edge->top << 16) - ftofix(v1->y);
+	step = itofix(edge->top) - ftofix(v1->y);
 
 	edge->dx = ftofix((v2->x - v1->x) * h1);
 	edge->x = ftofix(v1->x) + fixmul(step, edge->dx);
@@ -3050,7 +3051,7 @@ static void draw_polygon_segment(BITMAP *bmp, int ytop, int ybottom, POLYGON_EDG
 			if (w > 0)
 				bmp->vtable->hfill(bmp, x, y, x + w - 1, color);
 		} else {
-			step = (x << 16) - e1->x;
+			step = itofix(x) - e1->x;
 			width = e2->x - e1->x;
 			/*
 			 *  Nasty trick :
@@ -3353,7 +3354,7 @@ static void draw_triangle_part(BITMAP *bmp, int ytop, int ybottom, POLYGON_EDGE 
 	for (y = ytop; y <= ybottom; y++) {
 		x = fixceil(left_edge->x);
 		w = fixceil(right_edge->x) - x;
-		step = (x << 16) - left_edge->x;
+		step = itofix(x) - left_edge->x;
 
 		if (drawer == _poly_scanline_dummy) {
 			if (w > 0)
@@ -3614,7 +3615,7 @@ void _soft_triangle3d(BITMAP *bmp, int type, BITMAP *texture, V3D *v1, V3D *v2, 
 			fixed w, h;
 			POLYGON_SEGMENT s1 = edge1.dat;
 
-			h = vt2->y - (edge1.top << 16);
+			h = vt2->y - itofix(edge1.top);
 			_clip_polygon_segment(&s1, h, flags);
 
 			w = edge1.x + fixmul(h, edge1.dx) - vt2->x;
@@ -3681,7 +3682,7 @@ void _soft_triangle3d_f(BITMAP *bmp, int type, BITMAP *texture, V3D_f *v1, V3D_f
 			fixed w, h;
 			POLYGON_SEGMENT s1 = edge1.dat;
 
-			h = ftofix(vt2->y) - (edge1.top << 16);
+			h = ftofix(vt2->y) - itofix(edge1.top);
 			_clip_polygon_segment(&s1, h, flags);
 
 			w = edge1.x + fixmul(h, edge1.dx) - ftofix(vt2->x);
@@ -3941,6 +3942,189 @@ void _soft_spline(BITMAP *bmp, AL_CONST int points[8], int color) {
 	}
 
 	release_bitmap(bmp);
+}
+
+/*
+ * Bezigons.
+ * =========
+ *  A bezigon is a closed shape whose edges are cubic Bezier curves: a
+ *  polygon is the special case with straight edges. The algorithm follows
+ *  Kronoman's Bezigon class (2003, after Allegro's exspline.c): the tangent
+ *  at a node is parallel to the line from its previous to its next node, and
+ *  the two inner control points of an edge lie along those tangents at
+ *  (edge length * curviness) from the ends. Unlike the class, the handle at
+ *  each end uses that end node's own curviness, so a node with curviness 0
+ *  is a sharp corner on both of its edges.
+ */
+
+#define BEZIGON_MAX_QUALITY 256
+
+/* calc_bezigon:
+ *  Flattens the bezigon through the n nodes in points (x0, y0, x1, y1, ...)
+ *  into a polygon of n * quality vertices, stored as x, y pairs in out (which
+ *  must hold 2 * n * quality ints). Every edge gives quality vertices: its
+ *  start node and quality - 1 points along the curve (its end node starts the
+ *  next edge). curviness holds one value per node (0 = straight, 0.25 =
+ *  round, larger bulges); NULL means 0.25 for every node. quality is clamped
+ *  to 1..256 (1 gives the plain polygon). Returns the number of vertices, or
+ *  0 when n < 2.
+ */
+int calc_bezigon(int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int *out) {
+	int bx[BEZIGON_MAX_QUALITY + 1], by[BEZIGON_MAX_QUALITY + 1];
+	int count = 0;
+	ASSERT(points);
+	ASSERT(out);
+
+	if (n < 2)
+		return 0;
+	if (quality < 1)
+		quality = 1;
+	if (quality > BEZIGON_MAX_QUALITY)
+		quality = BEZIGON_MAX_QUALITY;
+
+	for (int i = 0; i < n; i++) {
+		int i0 = (i + n - 1) % n, i1 = (i + 1) % n, i2 = (i + 2) % n;
+		double x = points[i * 2], y = points[i * 2 + 1];
+		double x1 = points[i1 * 2], y1 = points[i1 * 2 + 1];
+		double c = curviness ? curviness[i] : 0.25;
+		double c1 = curviness ? curviness[i1] : 0.25;
+		double len = sqrt((x1 - x) * (x1 - x) + (y1 - y) * (y1 - y));
+		/* tangents at both ends of this edge, as unit vectors (zero if the
+		   neighbours coincide) */
+		double tx = points[i1 * 2] - points[i0 * 2], ty = points[i1 * 2 + 1] - points[i0 * 2 + 1];
+		double ux = points[i2 * 2] - x, uy = points[i2 * 2 + 1] - y;
+		double tl = sqrt(tx * tx + ty * ty), ul = sqrt(ux * ux + uy * uy);
+		int spl[8];
+
+		if (tl > 0) {
+			tx /= tl;
+			ty /= tl;
+		}
+		if (ul > 0) {
+			ux /= ul;
+			uy /= ul;
+		}
+
+		out[count * 2] = (int)x;
+		out[count * 2 + 1] = (int)y;
+		count++;
+		if (quality == 1)
+			continue;
+
+		spl[0] = (int)x;
+		spl[1] = (int)y;
+		spl[2] = (int)floor(x + tx * len * c + 0.5);
+		spl[3] = (int)floor(y + ty * len * c + 0.5);
+		spl[4] = (int)floor(x1 - ux * len * c1 + 0.5);
+		spl[5] = (int)floor(y1 - uy * len * c1 + 0.5);
+		spl[6] = (int)x1;
+		spl[7] = (int)y1;
+		calc_spline(spl, quality + 1, bx, by);
+		for (int k = 1; k < quality; k++) {
+			out[count * 2] = bx[k];
+			out[count * 2 + 1] = by[k];
+			count++;
+		}
+	}
+	return count;
+}
+
+/* flattens a bezigon into a buffer (the stack one when it fits); NULL when
+   there is nothing to draw or no memory */
+static int *bezigon_points(int n, AL_CONST int *points, AL_CONST float *curviness, int quality,
+		int *stack_buf, int stack_ints, int *count) {
+	int *buf = stack_buf;
+	*count = 0;
+	if (n < 2)
+		return NULL;
+	if (quality < 1)
+		quality = 1;
+	if (quality > BEZIGON_MAX_QUALITY)
+		quality = BEZIGON_MAX_QUALITY;
+	if (n > INT_MAX / (2 * quality))
+		return NULL;
+	if (n * quality * 2 > stack_ints) {
+		buf = (int *)_AL_MALLOC(sizeof(int) * (size_t)n * (size_t)quality * 2);
+		if (!buf) {
+			*allegro_errno = ENOMEM;
+			return NULL;
+		}
+	}
+	*count = calc_bezigon(n, points, curviness, quality, buf);
+	return buf;
+}
+
+/* bezigon:
+ *  Draws a filled bezigon (see calc_bezigon) in the current drawing mode.
+ */
+void bezigon(BITMAP *bmp, int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int color) {
+	int stack_buf[1024];
+	int count;
+	int *buf;
+	ASSERT(bmp);
+
+	buf = bezigon_points(n, points, curviness, quality, stack_buf, 1024, &count);
+	if (!buf)
+		return;
+	polygon(bmp, count, buf, color);
+	if (buf != stack_buf)
+		_AL_FREE(buf);
+}
+
+/* bezigon_outline:
+ *  Draws the outline of a bezigon (see calc_bezigon). In XOR and translucent
+ *  modes every pixel where two edges meet is drawn once, as spline() does.
+ */
+void bezigon_outline(BITMAP *bmp, int n, AL_CONST int *points, AL_CONST float *curviness, int quality, int color) {
+	int stack_buf[1024];
+	int count;
+	int *buf;
+	ASSERT(bmp);
+
+	buf = bezigon_points(n, points, curviness, quality, stack_buf, 1024, &count);
+	if (!buf)
+		return;
+
+	acquire_bitmap(bmp);
+	if ((_drawing_mode == DRAW_MODE_XOR) || (_drawing_mode == DRAW_MODE_TRANS)) {
+		int old_mode = _drawing_mode;
+		BITMAP *old_pattern = _drawing_pattern;
+		int old_x_anchor = _drawing_x_anchor, old_y_anchor = _drawing_y_anchor;
+		int k = 0;
+		/* drop consecutive duplicates, so the end pixel of each line is the
+		   start of the next one and can be restored after it is drawn */
+		for (int i = 0; i < count; i++) {
+			if (k > 0 && buf[i * 2] == buf[(k - 1) * 2] && buf[i * 2 + 1] == buf[(k - 1) * 2 + 1])
+				continue;
+			buf[k * 2] = buf[i * 2];
+			buf[k * 2 + 1] = buf[i * 2 + 1];
+			k++;
+		}
+		while (k > 1 && buf[(k - 1) * 2] == buf[0] && buf[(k - 1) * 2 + 1] == buf[1])
+			k--;
+		if (k == 1) {
+			putpixel(bmp, buf[0], buf[1], color);
+		} else {
+			for (int i = 0; i < k; i++) {
+				int j = (i + 1) % k;
+				int c = getpixel(bmp, buf[j * 2], buf[j * 2 + 1]);
+				line(bmp, buf[i * 2], buf[i * 2 + 1], buf[j * 2], buf[j * 2 + 1], color);
+				solid_mode();
+				if (c >= 0)
+					putpixel(bmp, buf[j * 2], buf[j * 2 + 1], c);
+				drawing_mode(old_mode, old_pattern, old_x_anchor, old_y_anchor);
+			}
+		}
+	} else {
+		for (int i = 0; i < count; i++) {
+			int j = (i + 1) % count;
+			line(bmp, buf[i * 2], buf[i * 2 + 1], buf[j * 2], buf[j * 2 + 1], color);
+		}
+	}
+	release_bitmap(bmp);
+
+	if (buf != stack_buf)
+		_AL_FREE(buf);
 }
 
 /*
@@ -4272,7 +4456,7 @@ void _soft_draw_gouraud_sprite(BITMAP *bmp, BITMAP *sprite, int x, int y, int c1
 			case 32:
 				addr = bmp_write_line(bmp, j) + x1 * sizeof(int32_t);
 				for (int i = x1; i < x2; i++) {
-					pixel = ((unsigned long *)sprite->line[j - y])[i - x];
+					pixel = ((uint32_t *)sprite->line[j - y])[i - x];
 					if (pixel != MASK_COLOR_32) {
 						pixel = _blender_func32(pixel, _blender_col_32, fixtoi(hc));
 						bmp_write32(addr, pixel);
@@ -6144,13 +6328,14 @@ static INLINE int compare_cols(int col1, int col2) {
  * all other not yet added colors, what is performed afterwards.
  */
 static void optimize_colors(ITEM *array, int item, int palsize, int length, int mindiff) {
-	int curbest = 0;
+	int best, curbest, bestpos, t;
 
 	/* iterate through the array comparing any item behind 'item' */
 	for (int i = item; i < length; i++) {
 		/* with all item in front of 'item' */
-		for (int j = 0, curbest = 1000; j < item; j++) {
-			int t = compare_cols(array[i].color, array[j].color);
+		curbest = 1000;
+		for (int j = 0; j < item; j++) {
+			t = compare_cols(array[i].color, array[j].color);
 
 			/* finding minimum difference (maximal to all used colors) */
 			if (t < curbest) {
@@ -6178,8 +6363,8 @@ static void optimize_colors(ITEM *array, int item, int palsize, int length, int 
 	}
 
 	/* the most different color (from colors in [0,item)) */
-	int bestpos = item;
-	int best = array[item].key;
+	bestpos = item;
+	best = array[item].key;
 
 	/* swapping loop (the length goes from the size of palette) */
 	for (int i = item; i < palsize; i++) {
@@ -6195,8 +6380,9 @@ static void optimize_colors(ITEM *array, int item, int palsize, int length, int 
 			array[i].color = tmp;
 
 			/* fix the keys (can be only diminished with the last added color) */
-			for (int j = i + 1, best = -1; j < length; j++) {
-				int t = compare_cols(array[i].color, array[j].color);
+			best = -1;
+			for (int j = i + 1; j < length; j++) {
+				t = compare_cols(array[i].color, array[j].color);
 				if (t < array[j].key) {
 					array[j].key = t;
 				}
@@ -6415,7 +6601,7 @@ static int generate_optimized_palette_ex(BITMAP *image, PALETTE pal, AL_CONST si
 	}
 
 	do {
-		int j = 0, k = 0;
+		int start, j, k;
 
 		/* there may be only small number of numcols colors, so we don't need
 		 * any optimization
@@ -6425,12 +6611,14 @@ static int generate_optimized_palette_ex(BITMAP *image, PALETTE pal, AL_CONST si
 
 		if (rsvduse > 0) {
 			/* copy 'rsvd' to the 'colors' */
-			for (int i = 0, j = 0; i < rsvduse; j++)
+			j = 0;
+			for (int i = 0; i < rsvduse; j++)
 				if (rsvdcols[j] > 0)
 					colors[i++].color = (pal[j].r | (pal[j].g << 8) | (pal[j].b << 16));
 
 			/* reduce 'colors' skipping colors contained in 'rsvd' palette */
-			for (int i = rsvduse, j = i; i < numcols; i++)
+			j = rsvduse;
+			for (int i = rsvduse; i < numcols; i++)
 				if (no_such_color(colors, rsvduse, colors[i].color, prec_mask))
 					colors[j++].color = colors[i].color;
 
@@ -6443,7 +6631,7 @@ static int generate_optimized_palette_ex(BITMAP *image, PALETTE pal, AL_CONST si
 		}
 
 		/* from 'start' will start swapping colors */
-		int start = palsize - palsize / fraction;
+		start = palsize - palsize / fraction;
 
 		/* it may be slow, so don't let replace too many colors */
 		if (start < (palsize - maxswaps))
@@ -6461,7 +6649,8 @@ static int generate_optimized_palette_ex(BITMAP *image, PALETTE pal, AL_CONST si
 			/* do second pass on the colors we'll possibly use to replace (lower
 			   bits per pixel to 4) - this would effectively lower the maximum
 			   number of different colors to some 4000 (from 32000) */
-			for (int i = start, k = i; i < numcols; i++) {
+			k = start;
+			for (int i = start; i < numcols; i++) {
 				for (j = 0; j < k; j++) {
 					if ((colors[j].color & prec_mask2) == (colors[i].color & prec_mask2)) {
 						j = -1;
@@ -6648,10 +6837,6 @@ int _rgb_scale_6[64] = {
 
 #define BMP_MAX_SIZE 46340 /* sqrt(INT_MAX) */
 
-/* the product of these must fit in an int */
-static int failed_bitmap_w = BMP_MAX_SIZE;
-static int failed_bitmap_h = BMP_MAX_SIZE;
-
 /* lock_bitmap:
  *  Locks all the memory used by a bitmap structure.
  */
@@ -6661,6 +6846,53 @@ void lock_bitmap(BITMAP *bmp) {
 	if (bmp->dat) {
 		LOCK_DATA(bmp->dat, bmp->w * bmp->h * BYTES_PER_PIXEL(bitmap_color_depth(bmp)));
 	}
+}
+
+void al_gfx_state_save(AL_GFX_STATE *s) {
+	ASSERT(s);
+	s->color_depth = _color_depth;
+	s->mode = _drawing_mode;
+	s->pattern = _drawing_pattern;
+	s->x_anchor = _drawing_x_anchor;
+	s->y_anchor = _drawing_y_anchor;
+	s->x_mask = _drawing_x_mask;
+	s->y_mask = _drawing_y_mask;
+	s->b15 = _blender_func15;
+	s->b16 = _blender_func16;
+	s->b24 = _blender_func24;
+	s->b32 = _blender_func32;
+	s->b15x = _blender_func15x;
+	s->b16x = _blender_func16x;
+	s->b24x = _blender_func24x;
+	s->col15 = _blender_col_15;
+	s->col16 = _blender_col_16;
+	s->col24 = _blender_col_24;
+	s->col32 = _blender_col_32;
+	s->alpha = _blender_alpha;
+}
+
+void al_gfx_state_restore(const AL_GFX_STATE *s) {
+	ASSERT(s);
+	if (s->color_depth != _color_depth)
+		set_color_depth(s->color_depth);
+	_drawing_mode = s->mode;
+	_drawing_pattern = s->pattern;
+	_drawing_x_anchor = s->x_anchor;
+	_drawing_y_anchor = s->y_anchor;
+	_drawing_x_mask = s->x_mask;
+	_drawing_y_mask = s->y_mask;
+	_blender_func15 = s->b15;
+	_blender_func16 = s->b16;
+	_blender_func24 = s->b24;
+	_blender_func32 = s->b32;
+	_blender_func15x = s->b15x;
+	_blender_func16x = s->b16x;
+	_blender_func24x = s->b24x;
+	_blender_col_15 = s->col15;
+	_blender_col_16 = s->col16;
+	_blender_col_24 = s->col24;
+	_blender_col_32 = s->col32;
+	_blender_alpha = s->alpha;
 }
 
 /* set_color_depth:
@@ -6801,6 +7033,10 @@ BITMAP *create_bitmap_ex(int color_depth, int width, int height) {
 
 	vtable = _get_vtable(color_depth);
 	if (!vtable)
+		return NULL;
+	/* the pixel block size must fit an int (untrusted sizes from loaders) */
+	if (width < 0 || height < 0 ||
+	    (width > 0 && (size_t)height > (size_t)(INT_MAX - 4) / ((size_t)width * BYTES_PER_PIXEL(color_depth))))
 		return NULL;
 
 	/* We need at least two pointers when drawing, otherwise we get crashes with
@@ -7060,11 +7296,6 @@ SCANLINE_DRAWER_GENERIC(generic_convert,
 										getr_depth(spr_depth, c),
 										getg_depth(spr_depth, c),
 										getb_depth(spr_depth, c))))
-
-SCANLINE_DRAWER_GENERIC(generic,
-						; /* nop */
-						,
-						putpixel(bmp, l_bmp_x, bmp_y_i, c))
 
 #define SCANLINE_DRAWER(bits_pp, GETPIXEL)                        \
 	static void draw_scanline_##bits_pp(BITMAP *bmp, BITMAP *spr, \
@@ -8117,388 +8348,388 @@ void textprintf_justify(BITMAP *bmp, AL_CONST FONT *f, int x1, int x2, int y, in
  */
 
 /* standard ASCII characters (0x20 to 0x7F) */
-static FONT_GLYPH f_0x20 = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x21 = { 8, 8, { 0x18, 0x3C, 0x3C, 0x18, 0x18, 0x00, 0x18, 0x00 } };
-static FONT_GLYPH f_0x22 = { 8, 8, { 0x6C, 0x6C, 0x6C, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x23 = { 8, 8, { 0x6C, 0x6C, 0xFE, 0x6C, 0xFE, 0x6C, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x24 = { 8, 8, { 0x18, 0x7E, 0xC0, 0x7C, 0x06, 0xFC, 0x18, 0x00 } };
-static FONT_GLYPH f_0x25 = { 8, 8, { 0x00, 0xC6, 0xCC, 0x18, 0x30, 0x66, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x26 = { 8, 8, { 0x38, 0x6C, 0x38, 0x76, 0xDC, 0xCC, 0x76, 0x00 } };
-static FONT_GLYPH f_0x27 = { 8, 8, { 0x30, 0x30, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x28 = { 8, 8, { 0x18, 0x30, 0x60, 0x60, 0x60, 0x30, 0x18, 0x00 } };
-static FONT_GLYPH f_0x29 = { 8, 8, { 0x60, 0x30, 0x18, 0x18, 0x18, 0x30, 0x60, 0x00 } };
-static FONT_GLYPH f_0x2A = { 8, 8, { 0x00, 0x66, 0x3C, 0xFF, 0x3C, 0x66, 0x00, 0x00 } };
-static FONT_GLYPH f_0x2B = { 8, 8, { 0x00, 0x18, 0x18, 0x7E, 0x18, 0x18, 0x00, 0x00 } };
-static FONT_GLYPH f_0x2C = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x18, 0x30 } };
-static FONT_GLYPH f_0x2D = { 8, 8, { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x2E = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x18, 0x00 } };
-static FONT_GLYPH f_0x2F = { 8, 8, { 0x06, 0x0C, 0x18, 0x30, 0x60, 0xC0, 0x80, 0x00 } };
-static FONT_GLYPH f_0x30 = { 8, 8, { 0x7C, 0xCE, 0xDE, 0xF6, 0xE6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x31 = { 8, 8, { 0x30, 0x70, 0x30, 0x30, 0x30, 0x30, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x32 = { 8, 8, { 0x78, 0xCC, 0x0C, 0x38, 0x60, 0xCC, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x33 = { 8, 8, { 0x78, 0xCC, 0x0C, 0x38, 0x0C, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x34 = { 8, 8, { 0x1C, 0x3C, 0x6C, 0xCC, 0xFE, 0x0C, 0x1E, 0x00 } };
-static FONT_GLYPH f_0x35 = { 8, 8, { 0xFC, 0xC0, 0xF8, 0x0C, 0x0C, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x36 = { 8, 8, { 0x38, 0x60, 0xC0, 0xF8, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x37 = { 8, 8, { 0xFC, 0xCC, 0x0C, 0x18, 0x30, 0x30, 0x30, 0x00 } };
-static FONT_GLYPH f_0x38 = { 8, 8, { 0x78, 0xCC, 0xCC, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x39 = { 8, 8, { 0x78, 0xCC, 0xCC, 0x7C, 0x0C, 0x18, 0x70, 0x00 } };
-static FONT_GLYPH f_0x3A = { 8, 8, { 0x00, 0x18, 0x18, 0x00, 0x00, 0x18, 0x18, 0x00 } };
-static FONT_GLYPH f_0x3B = { 8, 8, { 0x00, 0x18, 0x18, 0x00, 0x00, 0x18, 0x18, 0x30 } };
-static FONT_GLYPH f_0x3C = { 8, 8, { 0x18, 0x30, 0x60, 0xC0, 0x60, 0x30, 0x18, 0x00 } };
-static FONT_GLYPH f_0x3D = { 8, 8, { 0x00, 0x00, 0x7E, 0x00, 0x7E, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x3E = { 8, 8, { 0x60, 0x30, 0x18, 0x0C, 0x18, 0x30, 0x60, 0x00 } };
-static FONT_GLYPH f_0x3F = { 8, 8, { 0x3C, 0x66, 0x0C, 0x18, 0x18, 0x00, 0x18, 0x00 } };
-static FONT_GLYPH f_0x40 = { 8, 8, { 0x7C, 0xC6, 0xDE, 0xDE, 0xDC, 0xC0, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x41 = { 8, 8, { 0x30, 0x78, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x42 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x66, 0x66, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x43 = { 8, 8, { 0x3C, 0x66, 0xC0, 0xC0, 0xC0, 0x66, 0x3C, 0x00 } };
-static FONT_GLYPH f_0x44 = { 8, 8, { 0xF8, 0x6C, 0x66, 0x66, 0x66, 0x6C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x45 = { 8, 8, { 0xFE, 0x62, 0x68, 0x78, 0x68, 0x62, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x46 = { 8, 8, { 0xFE, 0x62, 0x68, 0x78, 0x68, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x47 = { 8, 8, { 0x3C, 0x66, 0xC0, 0xC0, 0xCE, 0x66, 0x3A, 0x00 } };
-static FONT_GLYPH f_0x48 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x49 = { 8, 8, { 0x78, 0x30, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x4A = { 8, 8, { 0x1E, 0x0C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x4B = { 8, 8, { 0xE6, 0x66, 0x6C, 0x78, 0x6C, 0x66, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x4C = { 8, 8, { 0xF0, 0x60, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x4D = { 8, 8, { 0xC6, 0xEE, 0xFE, 0xFE, 0xD6, 0xC6, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x4E = { 8, 8, { 0xC6, 0xE6, 0xF6, 0xDE, 0xCE, 0xC6, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x4F = { 8, 8, { 0x38, 0x6C, 0xC6, 0xC6, 0xC6, 0x6C, 0x38, 0x00 } };
-static FONT_GLYPH f_0x50 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x60, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x51 = { 8, 8, { 0x7C, 0xC6, 0xC6, 0xC6, 0xD6, 0x7C, 0x0E, 0x00 } };
-static FONT_GLYPH f_0x52 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x6C, 0x66, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x53 = { 8, 8, { 0x7C, 0xC6, 0xE0, 0x78, 0x0E, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x54 = { 8, 8, { 0xFC, 0xB4, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x55 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x56 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x00 } };
-static FONT_GLYPH f_0x57 = { 8, 8, { 0xC6, 0xC6, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x58 = { 8, 8, { 0xC6, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x59 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x5A = { 8, 8, { 0xFE, 0xC6, 0x8C, 0x18, 0x32, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x5B = { 8, 8, { 0x78, 0x60, 0x60, 0x60, 0x60, 0x60, 0x78, 0x00 } };
-static FONT_GLYPH f_0x5C = { 8, 8, { 0xC0, 0x60, 0x30, 0x18, 0x0C, 0x06, 0x02, 0x00 } };
-static FONT_GLYPH f_0x5D = { 8, 8, { 0x78, 0x18, 0x18, 0x18, 0x18, 0x18, 0x78, 0x00 } };
-static FONT_GLYPH f_0x5E = { 8, 8, { 0x10, 0x38, 0x6C, 0xC6, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x5F = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF } };
-static FONT_GLYPH f_0x60 = { 8, 8, { 0x30, 0x30, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x61 = { 8, 8, { 0x00, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x76, 0x00 } };
-static FONT_GLYPH f_0x62 = { 8, 8, { 0xE0, 0x60, 0x60, 0x7C, 0x66, 0x66, 0xDC, 0x00 } };
-static FONT_GLYPH f_0x63 = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x64 = { 8, 8, { 0x1C, 0x0C, 0x0C, 0x7C, 0xCC, 0xCC, 0x76, 0x00 } };
-static FONT_GLYPH f_0x65 = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0x66 = { 8, 8, { 0x38, 0x6C, 0x64, 0xF0, 0x60, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x67 = { 8, 8, { 0x00, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x68 = { 8, 8, { 0xE0, 0x60, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x69 = { 8, 8, { 0x30, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x6A = { 8, 8, { 0x0C, 0x00, 0x1C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78 } };
-static FONT_GLYPH f_0x6B = { 8, 8, { 0xE0, 0x60, 0x66, 0x6C, 0x78, 0x6C, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x6C = { 8, 8, { 0x70, 0x30, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x6D = { 8, 8, { 0x00, 0x00, 0xCC, 0xFE, 0xFE, 0xD6, 0xD6, 0x00 } };
-static FONT_GLYPH f_0x6E = { 8, 8, { 0x00, 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x6F = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x70 = { 8, 8, { 0x00, 0x00, 0xDC, 0x66, 0x66, 0x7C, 0x60, 0xF0 } };
-static FONT_GLYPH f_0x71 = { 8, 8, { 0x00, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0x1E } };
-static FONT_GLYPH f_0x72 = { 8, 8, { 0x00, 0x00, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x73 = { 8, 8, { 0x00, 0x00, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x74 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0x30, 0x34, 0x18, 0x00 } };
-static FONT_GLYPH f_0x75 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0x76, 0x00 } };
-static FONT_GLYPH f_0x76 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x00 } };
-static FONT_GLYPH f_0x77 = { 8, 8, { 0x00, 0x00, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x78 = { 8, 8, { 0x00, 0x00, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x79 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x7A = { 8, 8, { 0x00, 0x00, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x7B = { 8, 8, { 0x1C, 0x30, 0x30, 0xE0, 0x30, 0x30, 0x1C, 0x00 } };
-static FONT_GLYPH f_0x7C = { 8, 8, { 0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00 } };
-static FONT_GLYPH f_0x7D = { 8, 8, { 0xE0, 0x30, 0x30, 0x1C, 0x30, 0x30, 0xE0, 0x00 } };
-static FONT_GLYPH f_0x7E = { 8, 8, { 0x76, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0x7F = { 8, 8, { 0x00, 0x10, 0x38, 0x6C, 0xC6, 0xC6, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x20 = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x21 = { 8, 8, { 0x18, 0x3C, 0x3C, 0x18, 0x18, 0x00, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x22 = { 8, 8, { 0x6C, 0x6C, 0x6C, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x23 = { 8, 8, { 0x6C, 0x6C, 0xFE, 0x6C, 0xFE, 0x6C, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x24 = { 8, 8, { 0x18, 0x7E, 0xC0, 0x7C, 0x06, 0xFC, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x25 = { 8, 8, { 0x00, 0xC6, 0xCC, 0x18, 0x30, 0x66, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x26 = { 8, 8, { 0x38, 0x6C, 0x38, 0x76, 0xDC, 0xCC, 0x76, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x27 = { 8, 8, { 0x30, 0x30, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x28 = { 8, 8, { 0x18, 0x30, 0x60, 0x60, 0x60, 0x30, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x29 = { 8, 8, { 0x60, 0x30, 0x18, 0x18, 0x18, 0x30, 0x60, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x2A = { 8, 8, { 0x00, 0x66, 0x3C, 0xFF, 0x3C, 0x66, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x2B = { 8, 8, { 0x00, 0x18, 0x18, 0x7E, 0x18, 0x18, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x2C = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x18, 0x30 } };
+static AL_FONT_GLYPH(8) f_0x2D = { 8, 8, { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x2E = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x2F = { 8, 8, { 0x06, 0x0C, 0x18, 0x30, 0x60, 0xC0, 0x80, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x30 = { 8, 8, { 0x7C, 0xCE, 0xDE, 0xF6, 0xE6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x31 = { 8, 8, { 0x30, 0x70, 0x30, 0x30, 0x30, 0x30, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x32 = { 8, 8, { 0x78, 0xCC, 0x0C, 0x38, 0x60, 0xCC, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x33 = { 8, 8, { 0x78, 0xCC, 0x0C, 0x38, 0x0C, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x34 = { 8, 8, { 0x1C, 0x3C, 0x6C, 0xCC, 0xFE, 0x0C, 0x1E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x35 = { 8, 8, { 0xFC, 0xC0, 0xF8, 0x0C, 0x0C, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x36 = { 8, 8, { 0x38, 0x60, 0xC0, 0xF8, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x37 = { 8, 8, { 0xFC, 0xCC, 0x0C, 0x18, 0x30, 0x30, 0x30, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x38 = { 8, 8, { 0x78, 0xCC, 0xCC, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x39 = { 8, 8, { 0x78, 0xCC, 0xCC, 0x7C, 0x0C, 0x18, 0x70, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x3A = { 8, 8, { 0x00, 0x18, 0x18, 0x00, 0x00, 0x18, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x3B = { 8, 8, { 0x00, 0x18, 0x18, 0x00, 0x00, 0x18, 0x18, 0x30 } };
+static AL_FONT_GLYPH(8) f_0x3C = { 8, 8, { 0x18, 0x30, 0x60, 0xC0, 0x60, 0x30, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x3D = { 8, 8, { 0x00, 0x00, 0x7E, 0x00, 0x7E, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x3E = { 8, 8, { 0x60, 0x30, 0x18, 0x0C, 0x18, 0x30, 0x60, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x3F = { 8, 8, { 0x3C, 0x66, 0x0C, 0x18, 0x18, 0x00, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x40 = { 8, 8, { 0x7C, 0xC6, 0xDE, 0xDE, 0xDC, 0xC0, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x41 = { 8, 8, { 0x30, 0x78, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x42 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x66, 0x66, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x43 = { 8, 8, { 0x3C, 0x66, 0xC0, 0xC0, 0xC0, 0x66, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x44 = { 8, 8, { 0xF8, 0x6C, 0x66, 0x66, 0x66, 0x6C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x45 = { 8, 8, { 0xFE, 0x62, 0x68, 0x78, 0x68, 0x62, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x46 = { 8, 8, { 0xFE, 0x62, 0x68, 0x78, 0x68, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x47 = { 8, 8, { 0x3C, 0x66, 0xC0, 0xC0, 0xCE, 0x66, 0x3A, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x48 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x49 = { 8, 8, { 0x78, 0x30, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4A = { 8, 8, { 0x1E, 0x0C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4B = { 8, 8, { 0xE6, 0x66, 0x6C, 0x78, 0x6C, 0x66, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4C = { 8, 8, { 0xF0, 0x60, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4D = { 8, 8, { 0xC6, 0xEE, 0xFE, 0xFE, 0xD6, 0xC6, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4E = { 8, 8, { 0xC6, 0xE6, 0xF6, 0xDE, 0xCE, 0xC6, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x4F = { 8, 8, { 0x38, 0x6C, 0xC6, 0xC6, 0xC6, 0x6C, 0x38, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x50 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x60, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x51 = { 8, 8, { 0x7C, 0xC6, 0xC6, 0xC6, 0xD6, 0x7C, 0x0E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x52 = { 8, 8, { 0xFC, 0x66, 0x66, 0x7C, 0x6C, 0x66, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x53 = { 8, 8, { 0x7C, 0xC6, 0xE0, 0x78, 0x0E, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x54 = { 8, 8, { 0xFC, 0xB4, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x55 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x56 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x57 = { 8, 8, { 0xC6, 0xC6, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x58 = { 8, 8, { 0xC6, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x59 = { 8, 8, { 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5A = { 8, 8, { 0xFE, 0xC6, 0x8C, 0x18, 0x32, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5B = { 8, 8, { 0x78, 0x60, 0x60, 0x60, 0x60, 0x60, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5C = { 8, 8, { 0xC0, 0x60, 0x30, 0x18, 0x0C, 0x06, 0x02, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5D = { 8, 8, { 0x78, 0x18, 0x18, 0x18, 0x18, 0x18, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5E = { 8, 8, { 0x10, 0x38, 0x6C, 0xC6, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x5F = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF } };
+static AL_FONT_GLYPH(8) f_0x60 = { 8, 8, { 0x30, 0x30, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x61 = { 8, 8, { 0x00, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x76, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x62 = { 8, 8, { 0xE0, 0x60, 0x60, 0x7C, 0x66, 0x66, 0xDC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x63 = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x64 = { 8, 8, { 0x1C, 0x0C, 0x0C, 0x7C, 0xCC, 0xCC, 0x76, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x65 = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x66 = { 8, 8, { 0x38, 0x6C, 0x64, 0xF0, 0x60, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x67 = { 8, 8, { 0x00, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x68 = { 8, 8, { 0xE0, 0x60, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x69 = { 8, 8, { 0x30, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x6A = { 8, 8, { 0x0C, 0x00, 0x1C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78 } };
+static AL_FONT_GLYPH(8) f_0x6B = { 8, 8, { 0xE0, 0x60, 0x66, 0x6C, 0x78, 0x6C, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x6C = { 8, 8, { 0x70, 0x30, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x6D = { 8, 8, { 0x00, 0x00, 0xCC, 0xFE, 0xFE, 0xD6, 0xD6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x6E = { 8, 8, { 0x00, 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x6F = { 8, 8, { 0x00, 0x00, 0x78, 0xCC, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x70 = { 8, 8, { 0x00, 0x00, 0xDC, 0x66, 0x66, 0x7C, 0x60, 0xF0 } };
+static AL_FONT_GLYPH(8) f_0x71 = { 8, 8, { 0x00, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0x1E } };
+static AL_FONT_GLYPH(8) f_0x72 = { 8, 8, { 0x00, 0x00, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x73 = { 8, 8, { 0x00, 0x00, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x74 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0x30, 0x34, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x75 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0x76, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x76 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x78, 0x30, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x77 = { 8, 8, { 0x00, 0x00, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x78 = { 8, 8, { 0x00, 0x00, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x79 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x7A = { 8, 8, { 0x00, 0x00, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x7B = { 8, 8, { 0x1C, 0x30, 0x30, 0xE0, 0x30, 0x30, 0x1C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x7C = { 8, 8, { 0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x7D = { 8, 8, { 0xE0, 0x30, 0x30, 0x1C, 0x30, 0x30, 0xE0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x7E = { 8, 8, { 0x76, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x7F = { 8, 8, { 0x00, 0x10, 0x38, 0x6C, 0xC6, 0xC6, 0xFE, 0x00 } };
 
 /* list of ASCII characters */
 static FONT_GLYPH *ascii_data[] = {
-	&f_0x20, &f_0x21, &f_0x22, &f_0x23, &f_0x24, &f_0x25, &f_0x26, &f_0x27,
-	&f_0x28, &f_0x29, &f_0x2A, &f_0x2B, &f_0x2C, &f_0x2D, &f_0x2E, &f_0x2F,
-	&f_0x30, &f_0x31, &f_0x32, &f_0x33, &f_0x34, &f_0x35, &f_0x36, &f_0x37,
-	&f_0x38, &f_0x39, &f_0x3A, &f_0x3B, &f_0x3C, &f_0x3D, &f_0x3E, &f_0x3F,
-	&f_0x40, &f_0x41, &f_0x42, &f_0x43, &f_0x44, &f_0x45, &f_0x46, &f_0x47,
-	&f_0x48, &f_0x49, &f_0x4A, &f_0x4B, &f_0x4C, &f_0x4D, &f_0x4E, &f_0x4F,
-	&f_0x50, &f_0x51, &f_0x52, &f_0x53, &f_0x54, &f_0x55, &f_0x56, &f_0x57,
-	&f_0x58, &f_0x59, &f_0x5A, &f_0x5B, &f_0x5C, &f_0x5D, &f_0x5E, &f_0x5F,
-	&f_0x60, &f_0x61, &f_0x62, &f_0x63, &f_0x64, &f_0x65, &f_0x66, &f_0x67,
-	&f_0x68, &f_0x69, &f_0x6A, &f_0x6B, &f_0x6C, &f_0x6D, &f_0x6E, &f_0x6F,
-	&f_0x70, &f_0x71, &f_0x72, &f_0x73, &f_0x74, &f_0x75, &f_0x76, &f_0x77,
-	&f_0x78, &f_0x79, &f_0x7A, &f_0x7B, &f_0x7C, &f_0x7D, &f_0x7E, &f_0x7F
+	AL_GLYPH_PTR(f_0x20), AL_GLYPH_PTR(f_0x21), AL_GLYPH_PTR(f_0x22), AL_GLYPH_PTR(f_0x23), AL_GLYPH_PTR(f_0x24), AL_GLYPH_PTR(f_0x25), AL_GLYPH_PTR(f_0x26), AL_GLYPH_PTR(f_0x27),
+	AL_GLYPH_PTR(f_0x28), AL_GLYPH_PTR(f_0x29), AL_GLYPH_PTR(f_0x2A), AL_GLYPH_PTR(f_0x2B), AL_GLYPH_PTR(f_0x2C), AL_GLYPH_PTR(f_0x2D), AL_GLYPH_PTR(f_0x2E), AL_GLYPH_PTR(f_0x2F),
+	AL_GLYPH_PTR(f_0x30), AL_GLYPH_PTR(f_0x31), AL_GLYPH_PTR(f_0x32), AL_GLYPH_PTR(f_0x33), AL_GLYPH_PTR(f_0x34), AL_GLYPH_PTR(f_0x35), AL_GLYPH_PTR(f_0x36), AL_GLYPH_PTR(f_0x37),
+	AL_GLYPH_PTR(f_0x38), AL_GLYPH_PTR(f_0x39), AL_GLYPH_PTR(f_0x3A), AL_GLYPH_PTR(f_0x3B), AL_GLYPH_PTR(f_0x3C), AL_GLYPH_PTR(f_0x3D), AL_GLYPH_PTR(f_0x3E), AL_GLYPH_PTR(f_0x3F),
+	AL_GLYPH_PTR(f_0x40), AL_GLYPH_PTR(f_0x41), AL_GLYPH_PTR(f_0x42), AL_GLYPH_PTR(f_0x43), AL_GLYPH_PTR(f_0x44), AL_GLYPH_PTR(f_0x45), AL_GLYPH_PTR(f_0x46), AL_GLYPH_PTR(f_0x47),
+	AL_GLYPH_PTR(f_0x48), AL_GLYPH_PTR(f_0x49), AL_GLYPH_PTR(f_0x4A), AL_GLYPH_PTR(f_0x4B), AL_GLYPH_PTR(f_0x4C), AL_GLYPH_PTR(f_0x4D), AL_GLYPH_PTR(f_0x4E), AL_GLYPH_PTR(f_0x4F),
+	AL_GLYPH_PTR(f_0x50), AL_GLYPH_PTR(f_0x51), AL_GLYPH_PTR(f_0x52), AL_GLYPH_PTR(f_0x53), AL_GLYPH_PTR(f_0x54), AL_GLYPH_PTR(f_0x55), AL_GLYPH_PTR(f_0x56), AL_GLYPH_PTR(f_0x57),
+	AL_GLYPH_PTR(f_0x58), AL_GLYPH_PTR(f_0x59), AL_GLYPH_PTR(f_0x5A), AL_GLYPH_PTR(f_0x5B), AL_GLYPH_PTR(f_0x5C), AL_GLYPH_PTR(f_0x5D), AL_GLYPH_PTR(f_0x5E), AL_GLYPH_PTR(f_0x5F),
+	AL_GLYPH_PTR(f_0x60), AL_GLYPH_PTR(f_0x61), AL_GLYPH_PTR(f_0x62), AL_GLYPH_PTR(f_0x63), AL_GLYPH_PTR(f_0x64), AL_GLYPH_PTR(f_0x65), AL_GLYPH_PTR(f_0x66), AL_GLYPH_PTR(f_0x67),
+	AL_GLYPH_PTR(f_0x68), AL_GLYPH_PTR(f_0x69), AL_GLYPH_PTR(f_0x6A), AL_GLYPH_PTR(f_0x6B), AL_GLYPH_PTR(f_0x6C), AL_GLYPH_PTR(f_0x6D), AL_GLYPH_PTR(f_0x6E), AL_GLYPH_PTR(f_0x6F),
+	AL_GLYPH_PTR(f_0x70), AL_GLYPH_PTR(f_0x71), AL_GLYPH_PTR(f_0x72), AL_GLYPH_PTR(f_0x73), AL_GLYPH_PTR(f_0x74), AL_GLYPH_PTR(f_0x75), AL_GLYPH_PTR(f_0x76), AL_GLYPH_PTR(f_0x77),
+	AL_GLYPH_PTR(f_0x78), AL_GLYPH_PTR(f_0x79), AL_GLYPH_PTR(f_0x7A), AL_GLYPH_PTR(f_0x7B), AL_GLYPH_PTR(f_0x7C), AL_GLYPH_PTR(f_0x7D), AL_GLYPH_PTR(f_0x7E), AL_GLYPH_PTR(f_0x7F)
 };
 
 /* ANSI Latin-1 characters (0xA1 to 0xFF) */
-static FONT_GLYPH f_0xA1 = { 8, 8, { 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x18, 0x00 } };
-static FONT_GLYPH f_0xA2 = { 8, 8, { 0x18, 0x18, 0x7E, 0xC0, 0xC0, 0x7E, 0x18, 0x18 } };
-static FONT_GLYPH f_0xA3 = { 8, 8, { 0x38, 0x6C, 0x64, 0xF0, 0x60, 0xE6, 0xFC, 0x00 } };
-static FONT_GLYPH f_0xA4 = { 8, 8, { 0x00, 0xC6, 0x7C, 0xC6, 0xC6, 0x7C, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xA5 = { 8, 8, { 0xCC, 0xCC, 0x78, 0xFC, 0x30, 0xFC, 0x30, 0x30 } };
-static FONT_GLYPH f_0xA6 = { 8, 8, { 0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00 } };
-static FONT_GLYPH f_0xA7 = { 8, 8, { 0x3E, 0x61, 0x3C, 0x66, 0x66, 0x3C, 0x86, 0x7C } };
-static FONT_GLYPH f_0xA8 = { 8, 8, { 0x00, 0xC6, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xA9 = { 8, 8, { 0x7E, 0x81, 0x9D, 0xA1, 0xA1, 0x9D, 0x81, 0x7E } };
-static FONT_GLYPH f_0xAA = { 8, 8, { 0x3C, 0x6C, 0x6C, 0x3E, 0x00, 0x7E, 0x00, 0x00 } };
-static FONT_GLYPH f_0xAB = { 8, 8, { 0x00, 0x33, 0x66, 0xCC, 0x66, 0x33, 0x00, 0x00 } };
-static FONT_GLYPH f_0xAC = { 8, 8, { 0x00, 0x00, 0x00, 0xFC, 0x0C, 0x0C, 0x00, 0x00 } };
-static FONT_GLYPH f_0xAD = { 8, 8, { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xAE = { 8, 8, { 0x7E, 0x81, 0xB9, 0xA5, 0xB9, 0xA5, 0x81, 0x7E } };
-static FONT_GLYPH f_0xAF = { 8, 8, { 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB0 = { 8, 8, { 0x38, 0x6C, 0x6C, 0x38, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB1 = { 8, 8, { 0x30, 0x30, 0xFC, 0x30, 0x30, 0x00, 0xFC, 0x00 } };
-static FONT_GLYPH f_0xB2 = { 8, 8, { 0x70, 0x18, 0x30, 0x60, 0x78, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB3 = { 8, 8, { 0x78, 0x0C, 0x38, 0x0C, 0x78, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB4 = { 8, 8, { 0x0C, 0x18, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB5 = { 8, 8, { 0x00, 0x00, 0x33, 0x33, 0x66, 0x7E, 0xC0, 0x80 } };
-static FONT_GLYPH f_0xB6 = { 8, 8, { 0x7F, 0xDB, 0xDB, 0x7B, 0x1B, 0x1B, 0x1B, 0x00 } };
-static FONT_GLYPH f_0xB7 = { 8, 8, { 0x00, 0x00, 0x00, 0x18, 0x18, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xB8 = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x0C, 0x38 } };
-static FONT_GLYPH f_0xB9 = { 8, 8, { 0x18, 0x38, 0x18, 0x18, 0x3C, 0x00, 0x00, 0x00 } };
-static FONT_GLYPH f_0xBA = { 8, 8, { 0x38, 0x6C, 0x6C, 0x38, 0x00, 0x7C, 0x00, 0x00 } };
-static FONT_GLYPH f_0xBB = { 8, 8, { 0x00, 0xCC, 0x66, 0x33, 0x66, 0xCC, 0x00, 0x00 } };
-static FONT_GLYPH f_0xBC = { 8, 8, { 0xC3, 0xC6, 0xCC, 0xDB, 0x37, 0x6F, 0xCF, 0x03 } };
-static FONT_GLYPH f_0xBD = { 8, 8, { 0xC3, 0xC6, 0xCC, 0xDE, 0x33, 0x66, 0xCC, 0x0F } };
-static FONT_GLYPH f_0xBE = { 8, 8, { 0xE1, 0x32, 0xE4, 0x3A, 0xF6, 0x2A, 0x5F, 0x86 } };
-static FONT_GLYPH f_0xBF = { 8, 8, { 0x30, 0x00, 0x30, 0x60, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xC0 = { 8, 8, { 0x18, 0x0C, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC1 = { 8, 8, { 0x30, 0x60, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC2 = { 8, 8, { 0x7C, 0x82, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC3 = { 8, 8, { 0x76, 0xDC, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC4 = { 8, 8, { 0xC6, 0x00, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC5 = { 8, 8, { 0x10, 0x28, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0xC6 = { 8, 8, { 0x3E, 0x6C, 0xCC, 0xFE, 0xCC, 0xCC, 0xCE, 0x00 } };
-static FONT_GLYPH f_0xC7 = { 8, 8, { 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x18, 0x0C, 0x78 } };
-static FONT_GLYPH f_0xC8 = { 8, 8, { 0x30, 0x18, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0xC9 = { 8, 8, { 0x0C, 0x18, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0xCA = { 8, 8, { 0x7C, 0x82, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0xCB = { 8, 8, { 0xC6, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0xCC = { 8, 8, { 0x30, 0x18, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xCD = { 8, 8, { 0x0C, 0x18, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xCE = { 8, 8, { 0x3C, 0x42, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xCF = { 8, 8, { 0x66, 0x00, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xD0 = { 8, 8, { 0xF8, 0x6C, 0x66, 0xF6, 0x66, 0x6C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0xD1 = { 8, 8, { 0xFC, 0x00, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0xD2 = { 8, 8, { 0x30, 0x18, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xD3 = { 8, 8, { 0x18, 0x30, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xD4 = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xD5 = { 8, 8, { 0x76, 0xDC, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xD6 = { 8, 8, { 0xC6, 0x00, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xD7 = { 8, 8, { 0x00, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0x00, 0x00 } };
-static FONT_GLYPH f_0xD8 = { 8, 8, { 0x3A, 0x6C, 0xCE, 0xD6, 0xE6, 0x6C, 0xB8, 0x00 } };
-static FONT_GLYPH f_0xD9 = { 8, 8, { 0x60, 0x30, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xDA = { 8, 8, { 0x18, 0x30, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xDB = { 8, 8, { 0x7C, 0x82, 0x00, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xDC = { 8, 8, { 0xC6, 0x00, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0xDD = { 8, 8, { 0x0C, 0x18, 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xDE = { 8, 8, { 0xE0, 0x60, 0x7C, 0x66, 0x66, 0x7C, 0x60, 0xF0 } };
-static FONT_GLYPH f_0xDF = { 8, 8, { 0x78, 0xCC, 0xCC, 0xD8, 0xCC, 0xC6, 0xCC, 0x00 } };
-static FONT_GLYPH f_0xE0 = { 8, 8, { 0xE0, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xE1 = { 8, 8, { 0x1C, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xE2 = { 8, 8, { 0x7E, 0xC3, 0x3C, 0x06, 0x3E, 0x66, 0x3F, 0x00 } };
-static FONT_GLYPH f_0xE3 = { 8, 8, { 0x76, 0xDC, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xE4 = { 8, 8, { 0xCC, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xE5 = { 8, 8, { 0x30, 0x30, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xE6 = { 8, 8, { 0x00, 0x00, 0x7F, 0x0C, 0x7F, 0xCC, 0x7F, 0x00 } };
-static FONT_GLYPH f_0xE7 = { 8, 8, { 0x00, 0x00, 0x78, 0xC0, 0xC0, 0x78, 0x0C, 0x38 } };
-static FONT_GLYPH f_0xE8 = { 8, 8, { 0xE0, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0xE9 = { 8, 8, { 0x1C, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0xEA = { 8, 8, { 0x7E, 0xC3, 0x3C, 0x66, 0x7E, 0x60, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xEB = { 8, 8, { 0xCC, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0xEC = { 8, 8, { 0xE0, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0xED = { 8, 8, { 0x38, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0xEE = { 8, 8, { 0x7C, 0xC6, 0x38, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
-static FONT_GLYPH f_0xEF = { 8, 8, { 0xCC, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF0 = { 8, 8, { 0x08, 0x3C, 0x08, 0x7C, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF1 = { 8, 8, { 0x00, 0xF8, 0x00, 0xF8, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0xF2 = { 8, 8, { 0x00, 0xE0, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF3 = { 8, 8, { 0x00, 0x1C, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF4 = { 8, 8, { 0x78, 0xCC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF5 = { 8, 8, { 0x76, 0xDC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF6 = { 8, 8, { 0x00, 0xCC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0xF7 = { 8, 8, { 0x30, 0x30, 0x00, 0xFC, 0x00, 0x30, 0x30, 0x00 } };
-static FONT_GLYPH f_0xF8 = { 8, 8, { 0x00, 0x02, 0x7C, 0xCE, 0xD6, 0xE6, 0x7C, 0x80 } };
-static FONT_GLYPH f_0xF9 = { 8, 8, { 0x00, 0xE0, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xFA = { 8, 8, { 0x00, 0x1C, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xFB = { 8, 8, { 0x78, 0xCC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xFC = { 8, 8, { 0x00, 0xCC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0xFD = { 8, 8, { 0x18, 0x30, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0xFE = { 8, 8, { 0xF0, 0x60, 0x7C, 0x66, 0x7C, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0xFF = { 8, 8, { 0x00, 0xCC, 0x00, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0xA1 = { 8, 8, { 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xA2 = { 8, 8, { 0x18, 0x18, 0x7E, 0xC0, 0xC0, 0x7E, 0x18, 0x18 } };
+static AL_FONT_GLYPH(8) f_0xA3 = { 8, 8, { 0x38, 0x6C, 0x64, 0xF0, 0x60, 0xE6, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xA4 = { 8, 8, { 0x00, 0xC6, 0x7C, 0xC6, 0xC6, 0x7C, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xA5 = { 8, 8, { 0xCC, 0xCC, 0x78, 0xFC, 0x30, 0xFC, 0x30, 0x30 } };
+static AL_FONT_GLYPH(8) f_0xA6 = { 8, 8, { 0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xA7 = { 8, 8, { 0x3E, 0x61, 0x3C, 0x66, 0x66, 0x3C, 0x86, 0x7C } };
+static AL_FONT_GLYPH(8) f_0xA8 = { 8, 8, { 0x00, 0xC6, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xA9 = { 8, 8, { 0x7E, 0x81, 0x9D, 0xA1, 0xA1, 0x9D, 0x81, 0x7E } };
+static AL_FONT_GLYPH(8) f_0xAA = { 8, 8, { 0x3C, 0x6C, 0x6C, 0x3E, 0x00, 0x7E, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xAB = { 8, 8, { 0x00, 0x33, 0x66, 0xCC, 0x66, 0x33, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xAC = { 8, 8, { 0x00, 0x00, 0x00, 0xFC, 0x0C, 0x0C, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xAD = { 8, 8, { 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xAE = { 8, 8, { 0x7E, 0x81, 0xB9, 0xA5, 0xB9, 0xA5, 0x81, 0x7E } };
+static AL_FONT_GLYPH(8) f_0xAF = { 8, 8, { 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB0 = { 8, 8, { 0x38, 0x6C, 0x6C, 0x38, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB1 = { 8, 8, { 0x30, 0x30, 0xFC, 0x30, 0x30, 0x00, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB2 = { 8, 8, { 0x70, 0x18, 0x30, 0x60, 0x78, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB3 = { 8, 8, { 0x78, 0x0C, 0x38, 0x0C, 0x78, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB4 = { 8, 8, { 0x0C, 0x18, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB5 = { 8, 8, { 0x00, 0x00, 0x33, 0x33, 0x66, 0x7E, 0xC0, 0x80 } };
+static AL_FONT_GLYPH(8) f_0xB6 = { 8, 8, { 0x7F, 0xDB, 0xDB, 0x7B, 0x1B, 0x1B, 0x1B, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB7 = { 8, 8, { 0x00, 0x00, 0x00, 0x18, 0x18, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xB8 = { 8, 8, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0xB9 = { 8, 8, { 0x18, 0x38, 0x18, 0x18, 0x3C, 0x00, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xBA = { 8, 8, { 0x38, 0x6C, 0x6C, 0x38, 0x00, 0x7C, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xBB = { 8, 8, { 0x00, 0xCC, 0x66, 0x33, 0x66, 0xCC, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xBC = { 8, 8, { 0xC3, 0xC6, 0xCC, 0xDB, 0x37, 0x6F, 0xCF, 0x03 } };
+static AL_FONT_GLYPH(8) f_0xBD = { 8, 8, { 0xC3, 0xC6, 0xCC, 0xDE, 0x33, 0x66, 0xCC, 0x0F } };
+static AL_FONT_GLYPH(8) f_0xBE = { 8, 8, { 0xE1, 0x32, 0xE4, 0x3A, 0xF6, 0x2A, 0x5F, 0x86 } };
+static AL_FONT_GLYPH(8) f_0xBF = { 8, 8, { 0x30, 0x00, 0x30, 0x60, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC0 = { 8, 8, { 0x18, 0x0C, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC1 = { 8, 8, { 0x30, 0x60, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC2 = { 8, 8, { 0x7C, 0x82, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC3 = { 8, 8, { 0x76, 0xDC, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC4 = { 8, 8, { 0xC6, 0x00, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC5 = { 8, 8, { 0x10, 0x28, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC6 = { 8, 8, { 0x3E, 0x6C, 0xCC, 0xFE, 0xCC, 0xCC, 0xCE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC7 = { 8, 8, { 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x18, 0x0C, 0x78 } };
+static AL_FONT_GLYPH(8) f_0xC8 = { 8, 8, { 0x30, 0x18, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xC9 = { 8, 8, { 0x0C, 0x18, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCA = { 8, 8, { 0x7C, 0x82, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCB = { 8, 8, { 0xC6, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCC = { 8, 8, { 0x30, 0x18, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCD = { 8, 8, { 0x0C, 0x18, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCE = { 8, 8, { 0x3C, 0x42, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xCF = { 8, 8, { 0x66, 0x00, 0x3C, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD0 = { 8, 8, { 0xF8, 0x6C, 0x66, 0xF6, 0x66, 0x6C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD1 = { 8, 8, { 0xFC, 0x00, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD2 = { 8, 8, { 0x30, 0x18, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD3 = { 8, 8, { 0x18, 0x30, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD4 = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD5 = { 8, 8, { 0x76, 0xDC, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD6 = { 8, 8, { 0xC6, 0x00, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD7 = { 8, 8, { 0x00, 0xC6, 0x6C, 0x38, 0x6C, 0xC6, 0x00, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD8 = { 8, 8, { 0x3A, 0x6C, 0xCE, 0xD6, 0xE6, 0x6C, 0xB8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xD9 = { 8, 8, { 0x60, 0x30, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xDA = { 8, 8, { 0x18, 0x30, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xDB = { 8, 8, { 0x7C, 0x82, 0x00, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xDC = { 8, 8, { 0xC6, 0x00, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xDD = { 8, 8, { 0x0C, 0x18, 0x66, 0x66, 0x3C, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xDE = { 8, 8, { 0xE0, 0x60, 0x7C, 0x66, 0x66, 0x7C, 0x60, 0xF0 } };
+static AL_FONT_GLYPH(8) f_0xDF = { 8, 8, { 0x78, 0xCC, 0xCC, 0xD8, 0xCC, 0xC6, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE0 = { 8, 8, { 0xE0, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE1 = { 8, 8, { 0x1C, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE2 = { 8, 8, { 0x7E, 0xC3, 0x3C, 0x06, 0x3E, 0x66, 0x3F, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE3 = { 8, 8, { 0x76, 0xDC, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE4 = { 8, 8, { 0xCC, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE5 = { 8, 8, { 0x30, 0x30, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE6 = { 8, 8, { 0x00, 0x00, 0x7F, 0x0C, 0x7F, 0xCC, 0x7F, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE7 = { 8, 8, { 0x00, 0x00, 0x78, 0xC0, 0xC0, 0x78, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0xE8 = { 8, 8, { 0xE0, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xE9 = { 8, 8, { 0x1C, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xEA = { 8, 8, { 0x7E, 0xC3, 0x3C, 0x66, 0x7E, 0x60, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xEB = { 8, 8, { 0xCC, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xEC = { 8, 8, { 0xE0, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xED = { 8, 8, { 0x38, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xEE = { 8, 8, { 0x7C, 0xC6, 0x38, 0x18, 0x18, 0x18, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xEF = { 8, 8, { 0xCC, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF0 = { 8, 8, { 0x08, 0x3C, 0x08, 0x7C, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF1 = { 8, 8, { 0x00, 0xF8, 0x00, 0xF8, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF2 = { 8, 8, { 0x00, 0xE0, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF3 = { 8, 8, { 0x00, 0x1C, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF4 = { 8, 8, { 0x78, 0xCC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF5 = { 8, 8, { 0x76, 0xDC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF6 = { 8, 8, { 0x00, 0xCC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF7 = { 8, 8, { 0x30, 0x30, 0x00, 0xFC, 0x00, 0x30, 0x30, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xF8 = { 8, 8, { 0x00, 0x02, 0x7C, 0xCE, 0xD6, 0xE6, 0x7C, 0x80 } };
+static AL_FONT_GLYPH(8) f_0xF9 = { 8, 8, { 0x00, 0xE0, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xFA = { 8, 8, { 0x00, 0x1C, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xFB = { 8, 8, { 0x78, 0xCC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xFC = { 8, 8, { 0x00, 0xCC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xFD = { 8, 8, { 0x18, 0x30, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0xFE = { 8, 8, { 0xF0, 0x60, 0x7C, 0x66, 0x7C, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0xFF = { 8, 8, { 0x00, 0xCC, 0x00, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
 
 /* list of Latin-1 characters */
 static FONT_GLYPH *latin1_data[] = {
-	&f_0xA1, &f_0xA2, &f_0xA3, &f_0xA4, &f_0xA5, &f_0xA6, &f_0xA7,
-	&f_0xA8, &f_0xA9, &f_0xAA, &f_0xAB, &f_0xAC, &f_0xAD, &f_0xAE, &f_0xAF,
-	&f_0xB0, &f_0xB1, &f_0xB2, &f_0xB3, &f_0xB4, &f_0xB5, &f_0xB6, &f_0xB7,
-	&f_0xB8, &f_0xB9, &f_0xBA, &f_0xBB, &f_0xBC, &f_0xBD, &f_0xBE, &f_0xBF,
-	&f_0xC0, &f_0xC1, &f_0xC2, &f_0xC3, &f_0xC4, &f_0xC5, &f_0xC6, &f_0xC7,
-	&f_0xC8, &f_0xC9, &f_0xCA, &f_0xCB, &f_0xCC, &f_0xCD, &f_0xCE, &f_0xCF,
-	&f_0xD0, &f_0xD1, &f_0xD2, &f_0xD3, &f_0xD4, &f_0xD5, &f_0xD6, &f_0xD7,
-	&f_0xD8, &f_0xD9, &f_0xDA, &f_0xDB, &f_0xDC, &f_0xDD, &f_0xDE, &f_0xDF,
-	&f_0xE0, &f_0xE1, &f_0xE2, &f_0xE3, &f_0xE4, &f_0xE5, &f_0xE6, &f_0xE7,
-	&f_0xE8, &f_0xE9, &f_0xEA, &f_0xEB, &f_0xEC, &f_0xED, &f_0xEE, &f_0xEF,
-	&f_0xF0, &f_0xF1, &f_0xF2, &f_0xF3, &f_0xF4, &f_0xF5, &f_0xF6, &f_0xF7,
-	&f_0xF8, &f_0xF9, &f_0xFA, &f_0xFB, &f_0xFC, &f_0xFD, &f_0xFE, &f_0xFF
+	AL_GLYPH_PTR(f_0xA1), AL_GLYPH_PTR(f_0xA2), AL_GLYPH_PTR(f_0xA3), AL_GLYPH_PTR(f_0xA4), AL_GLYPH_PTR(f_0xA5), AL_GLYPH_PTR(f_0xA6), AL_GLYPH_PTR(f_0xA7),
+	AL_GLYPH_PTR(f_0xA8), AL_GLYPH_PTR(f_0xA9), AL_GLYPH_PTR(f_0xAA), AL_GLYPH_PTR(f_0xAB), AL_GLYPH_PTR(f_0xAC), AL_GLYPH_PTR(f_0xAD), AL_GLYPH_PTR(f_0xAE), AL_GLYPH_PTR(f_0xAF),
+	AL_GLYPH_PTR(f_0xB0), AL_GLYPH_PTR(f_0xB1), AL_GLYPH_PTR(f_0xB2), AL_GLYPH_PTR(f_0xB3), AL_GLYPH_PTR(f_0xB4), AL_GLYPH_PTR(f_0xB5), AL_GLYPH_PTR(f_0xB6), AL_GLYPH_PTR(f_0xB7),
+	AL_GLYPH_PTR(f_0xB8), AL_GLYPH_PTR(f_0xB9), AL_GLYPH_PTR(f_0xBA), AL_GLYPH_PTR(f_0xBB), AL_GLYPH_PTR(f_0xBC), AL_GLYPH_PTR(f_0xBD), AL_GLYPH_PTR(f_0xBE), AL_GLYPH_PTR(f_0xBF),
+	AL_GLYPH_PTR(f_0xC0), AL_GLYPH_PTR(f_0xC1), AL_GLYPH_PTR(f_0xC2), AL_GLYPH_PTR(f_0xC3), AL_GLYPH_PTR(f_0xC4), AL_GLYPH_PTR(f_0xC5), AL_GLYPH_PTR(f_0xC6), AL_GLYPH_PTR(f_0xC7),
+	AL_GLYPH_PTR(f_0xC8), AL_GLYPH_PTR(f_0xC9), AL_GLYPH_PTR(f_0xCA), AL_GLYPH_PTR(f_0xCB), AL_GLYPH_PTR(f_0xCC), AL_GLYPH_PTR(f_0xCD), AL_GLYPH_PTR(f_0xCE), AL_GLYPH_PTR(f_0xCF),
+	AL_GLYPH_PTR(f_0xD0), AL_GLYPH_PTR(f_0xD1), AL_GLYPH_PTR(f_0xD2), AL_GLYPH_PTR(f_0xD3), AL_GLYPH_PTR(f_0xD4), AL_GLYPH_PTR(f_0xD5), AL_GLYPH_PTR(f_0xD6), AL_GLYPH_PTR(f_0xD7),
+	AL_GLYPH_PTR(f_0xD8), AL_GLYPH_PTR(f_0xD9), AL_GLYPH_PTR(f_0xDA), AL_GLYPH_PTR(f_0xDB), AL_GLYPH_PTR(f_0xDC), AL_GLYPH_PTR(f_0xDD), AL_GLYPH_PTR(f_0xDE), AL_GLYPH_PTR(f_0xDF),
+	AL_GLYPH_PTR(f_0xE0), AL_GLYPH_PTR(f_0xE1), AL_GLYPH_PTR(f_0xE2), AL_GLYPH_PTR(f_0xE3), AL_GLYPH_PTR(f_0xE4), AL_GLYPH_PTR(f_0xE5), AL_GLYPH_PTR(f_0xE6), AL_GLYPH_PTR(f_0xE7),
+	AL_GLYPH_PTR(f_0xE8), AL_GLYPH_PTR(f_0xE9), AL_GLYPH_PTR(f_0xEA), AL_GLYPH_PTR(f_0xEB), AL_GLYPH_PTR(f_0xEC), AL_GLYPH_PTR(f_0xED), AL_GLYPH_PTR(f_0xEE), AL_GLYPH_PTR(f_0xEF),
+	AL_GLYPH_PTR(f_0xF0), AL_GLYPH_PTR(f_0xF1), AL_GLYPH_PTR(f_0xF2), AL_GLYPH_PTR(f_0xF3), AL_GLYPH_PTR(f_0xF4), AL_GLYPH_PTR(f_0xF5), AL_GLYPH_PTR(f_0xF6), AL_GLYPH_PTR(f_0xF7),
+	AL_GLYPH_PTR(f_0xF8), AL_GLYPH_PTR(f_0xF9), AL_GLYPH_PTR(f_0xFA), AL_GLYPH_PTR(f_0xFB), AL_GLYPH_PTR(f_0xFC), AL_GLYPH_PTR(f_0xFD), AL_GLYPH_PTR(f_0xFE), AL_GLYPH_PTR(f_0xFF)
 };
 
 /* Extended-A characters (0x100 to 0x17F) */
-static FONT_GLYPH f_0x100 = { 8, 8, { 0xFE, 0x00, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x101 = { 8, 8, { 0xFC, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x102 = { 8, 8, { 0x82, 0x7C, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
-static FONT_GLYPH f_0x103 = { 8, 8, { 0xC3, 0x7E, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x104 = { 8, 8, { 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x1C, 0x30, 0x1E } };
-static FONT_GLYPH f_0x105 = { 8, 8, { 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x30, 0x1C } };
-static FONT_GLYPH f_0x106 = { 8, 8, { 0x0C, 0x18, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x107 = { 8, 8, { 0x1C, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x108 = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x109 = { 8, 8, { 0x7E, 0xC3, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x10A = { 8, 8, { 0x10, 0x00, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x10B = { 8, 8, { 0x10, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x10C = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x10D = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x10E = { 8, 8, { 0x6C, 0x38, 0xF8, 0x66, 0x66, 0x66, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x10F = { 8, 8, { 0xBC, 0x4C, 0x0C, 0x7C, 0xCC, 0xCC, 0x76, 0x00 } };
-static FONT_GLYPH f_0x110 = { 8, 8, { 0xF8, 0x6C, 0x66, 0xF6, 0x66, 0x6C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x111 = { 8, 8, { 0x08, 0x3C, 0x08, 0x7C, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x112 = { 8, 8, { 0xFE, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x113 = { 8, 8, { 0xFC, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0x114 = { 8, 8, { 0x6C, 0x38, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x115 = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0x116 = { 8, 8, { 0x10, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x117 = { 8, 8, { 0x10, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0x118 = { 8, 8, { 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x18, 0x30, 0x1C } };
-static FONT_GLYPH f_0x119 = { 8, 8, { 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x38, 0x0C } };
-static FONT_GLYPH f_0x11A = { 8, 8, { 0x6C, 0x38, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x11B = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
-static FONT_GLYPH f_0x11C = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x11D = { 8, 8, { 0x7E, 0xC3, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x11E = { 8, 8, { 0x82, 0x7C, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x11F = { 8, 8, { 0xC3, 0x7E, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x120 = { 8, 8, { 0x10, 0x00, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x121 = { 8, 8, { 0x10, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x122 = { 8, 8, { 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x18, 0x0C, 0x78 } };
-static FONT_GLYPH f_0x123 = { 8, 8, { 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x124 = { 8, 8, { 0x78, 0x84, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x125 = { 8, 8, { 0xEE, 0x7B, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x126 = { 8, 8, { 0xCC, 0xFE, 0xCC, 0xFC, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x127 = { 8, 8, { 0xE0, 0xFE, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x128 = { 8, 8, { 0x76, 0xDC, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x129 = { 8, 8, { 0x76, 0xDC, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x12A = { 8, 8, { 0x78, 0x00, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x12B = { 8, 8, { 0x78, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x12C = { 8, 8, { 0x84, 0x78, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x12D = { 8, 8, { 0xC6, 0x7C, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x12E = { 8, 8, { 0x78, 0x30, 0x30, 0x30, 0x78, 0x18, 0x30, 0x1E } };
-static FONT_GLYPH f_0x12F = { 8, 8, { 0x30, 0x00, 0x70, 0x30, 0x30, 0x78, 0x30, 0x1C } };
-static FONT_GLYPH f_0x130 = { 8, 8, { 0x10, 0x00, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x131 = { 8, 8, { 0x00, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x132 = { 8, 8, { 0xEE, 0x42, 0x42, 0x42, 0x52, 0x52, 0xEC, 0x00 } };
-static FONT_GLYPH f_0x133 = { 8, 8, { 0x42, 0x00, 0xC6, 0x42, 0x42, 0x42, 0xE2, 0x0C } };
-static FONT_GLYPH f_0x134 = { 8, 8, { 0x7C, 0x82, 0x0C, 0x0C, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x135 = { 8, 8, { 0x7C, 0xC6, 0x1C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78 } };
-static FONT_GLYPH f_0x136 = { 8, 8, { 0xE6, 0x6C, 0x78, 0x6C, 0xE6, 0x30, 0x18, 0xF0 } };
-static FONT_GLYPH f_0x137 = { 8, 8, { 0xE0, 0x66, 0x6C, 0x78, 0x6C, 0xE6, 0x30, 0xE0 } };
-static FONT_GLYPH f_0x138 = { 8, 8, { 0x00, 0x00, 0xE6, 0x6C, 0x78, 0x6C, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x139 = { 8, 8, { 0xF3, 0x66, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x13A = { 8, 8, { 0x73, 0x36, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x13B = { 8, 8, { 0xF0, 0x60, 0x62, 0x66, 0xFE, 0x18, 0x0C, 0x78 } };
-static FONT_GLYPH f_0x13C = { 8, 8, { 0x70, 0x30, 0x30, 0x30, 0x30, 0x78, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x13D = { 8, 8, { 0xF5, 0x66, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x13E = { 8, 8, { 0x75, 0x36, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x13F = { 8, 8, { 0xF0, 0x60, 0x64, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x140 = { 8, 8, { 0x70, 0x30, 0x30, 0x32, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x141 = { 8, 8, { 0xF0, 0x60, 0x70, 0x60, 0xE2, 0x66, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x142 = { 8, 8, { 0x70, 0x30, 0x38, 0x30, 0x70, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x143 = { 8, 8, { 0x0C, 0x18, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x144 = { 8, 8, { 0x1C, 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x145 = { 8, 8, { 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x30, 0x18, 0xF0 } };
-static FONT_GLYPH f_0x146 = { 8, 8, { 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x30, 0xE0 } };
-static FONT_GLYPH f_0x147 = { 8, 8, { 0x6C, 0x38, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x148 = { 8, 8, { 0x6C, 0x38, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
-static FONT_GLYPH f_0x149 = { 8, 8, { 0xC0, 0x80, 0x5C, 0x66, 0x66, 0x66, 0x66, 0x00 } };
-static FONT_GLYPH f_0x14A = { 8, 8, { 0x00, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x14B = { 8, 8, { 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x14C = { 8, 8, { 0xFE, 0x00, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x14D = { 8, 8, { 0x00, 0xFC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x14E = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x14F = { 8, 8, { 0x6C, 0x38, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x150 = { 8, 8, { 0x36, 0x6C, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x151 = { 8, 8, { 0x36, 0x6C, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
-static FONT_GLYPH f_0x152 = { 8, 8, { 0x7E, 0xDA, 0x88, 0x8C, 0x88, 0xDA, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x153 = { 8, 8, { 0x00, 0x00, 0x6C, 0x92, 0x9E, 0x90, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x154 = { 8, 8, { 0x0C, 0x18, 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x155 = { 8, 8, { 0x0C, 0x18, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x156 = { 8, 8, { 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x30, 0x18, 0xF0 } };
-static FONT_GLYPH f_0x157 = { 8, 8, { 0x00, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x30, 0xE0 } };
-static FONT_GLYPH f_0x158 = { 8, 8, { 0x6C, 0x38, 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x00 } };
-static FONT_GLYPH f_0x159 = { 8, 8, { 0x6C, 0x38, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
-static FONT_GLYPH f_0x15A = { 8, 8, { 0x0C, 0x18, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x15B = { 8, 8, { 0x0C, 0x18, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x15C = { 8, 8, { 0x7C, 0x82, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x15D = { 8, 8, { 0x7C, 0xC6, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x15E = { 8, 8, { 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x18, 0x0C, 0x78 } };
-static FONT_GLYPH f_0x15F = { 8, 8, { 0x00, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x160 = { 8, 8, { 0x6C, 0x38, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x161 = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
-static FONT_GLYPH f_0x162 = { 8, 8, { 0xFC, 0x30, 0x30, 0x30, 0x78, 0x18, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x163 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0x34, 0x18, 0x0C, 0x38 } };
-static FONT_GLYPH f_0x164 = { 8, 8, { 0x6C, 0x38, 0xFC, 0x30, 0x30, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x165 = { 8, 8, { 0x12, 0x3A, 0xFC, 0x30, 0x30, 0x34, 0x18, 0x00 } };
-static FONT_GLYPH f_0x166 = { 8, 8, { 0xFC, 0xB4, 0x30, 0x30, 0xFC, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x167 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0xFC, 0x34, 0x18, 0x00 } };
-static FONT_GLYPH f_0x168 = { 8, 8, { 0x76, 0xDC, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x169 = { 8, 8, { 0x76, 0xDC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x16A = { 8, 8, { 0xFE, 0x00, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x16B = { 8, 8, { 0x00, 0xFE, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x16C = { 8, 8, { 0x6C, 0x38, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x16D = { 8, 8, { 0x6C, 0x38, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x16E = { 8, 8, { 0x38, 0x6C, 0xFE, 0xD6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x16F = { 8, 8, { 0x38, 0x6C, 0x38, 0xDC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x170 = { 8, 8, { 0x36, 0x6C, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
-static FONT_GLYPH f_0x171 = { 8, 8, { 0x36, 0x6C, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
-static FONT_GLYPH f_0x172 = { 8, 8, { 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x30, 0x60, 0x3C } };
-static FONT_GLYPH f_0x173 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x18, 0x0E } };
-static FONT_GLYPH f_0x174 = { 8, 8, { 0x7C, 0x82, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x175 = { 8, 8, { 0x7C, 0xC6, 0x00, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
-static FONT_GLYPH f_0x176 = { 8, 8, { 0x7C, 0x82, 0xCC, 0xCC, 0x78, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x177 = { 8, 8, { 0x7C, 0xC6, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
-static FONT_GLYPH f_0x178 = { 8, 8, { 0xCC, 0x00, 0xCC, 0xCC, 0x78, 0x30, 0x78, 0x00 } };
-static FONT_GLYPH f_0x179 = { 8, 8, { 0x0C, 0x18, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x17A = { 8, 8, { 0x0C, 0x18, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x17B = { 8, 8, { 0x10, 0x00, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x17C = { 8, 8, { 0x10, 0x00, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x17D = { 8, 8, { 0x6C, 0x38, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
-static FONT_GLYPH f_0x17E = { 8, 8, { 0x6C, 0x38, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
-static FONT_GLYPH f_0x17F = { 8, 8, { 0x38, 0x6C, 0x64, 0xE0, 0x60, 0x60, 0xE0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x100 = { 8, 8, { 0xFE, 0x00, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x101 = { 8, 8, { 0xFC, 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x102 = { 8, 8, { 0x82, 0x7C, 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x103 = { 8, 8, { 0xC3, 0x7E, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x104 = { 8, 8, { 0x38, 0x6C, 0xC6, 0xFE, 0xC6, 0x1C, 0x30, 0x1E } };
+static AL_FONT_GLYPH(8) f_0x105 = { 8, 8, { 0x00, 0x78, 0x0C, 0x7C, 0xCC, 0x7E, 0x30, 0x1C } };
+static AL_FONT_GLYPH(8) f_0x106 = { 8, 8, { 0x0C, 0x18, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x107 = { 8, 8, { 0x1C, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x108 = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x109 = { 8, 8, { 0x7E, 0xC3, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10A = { 8, 8, { 0x10, 0x00, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10B = { 8, 8, { 0x10, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10C = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC6, 0xC0, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10D = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10E = { 8, 8, { 0x6C, 0x38, 0xF8, 0x66, 0x66, 0x66, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x10F = { 8, 8, { 0xBC, 0x4C, 0x0C, 0x7C, 0xCC, 0xCC, 0x76, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x110 = { 8, 8, { 0xF8, 0x6C, 0x66, 0xF6, 0x66, 0x6C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x111 = { 8, 8, { 0x08, 0x3C, 0x08, 0x7C, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x112 = { 8, 8, { 0xFE, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x113 = { 8, 8, { 0xFC, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x114 = { 8, 8, { 0x6C, 0x38, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x115 = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x116 = { 8, 8, { 0x10, 0x00, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x117 = { 8, 8, { 0x10, 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x118 = { 8, 8, { 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x18, 0x30, 0x1C } };
+static AL_FONT_GLYPH(8) f_0x119 = { 8, 8, { 0x00, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x38, 0x0C } };
+static AL_FONT_GLYPH(8) f_0x11A = { 8, 8, { 0x6C, 0x38, 0xFE, 0xC0, 0xFC, 0xC0, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x11B = { 8, 8, { 0x6C, 0x38, 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x11C = { 8, 8, { 0x7C, 0x82, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x11D = { 8, 8, { 0x7E, 0xC3, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x11E = { 8, 8, { 0x82, 0x7C, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x11F = { 8, 8, { 0xC3, 0x7E, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x120 = { 8, 8, { 0x10, 0x00, 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x121 = { 8, 8, { 0x10, 0x00, 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x122 = { 8, 8, { 0x7C, 0xC6, 0xC0, 0xCE, 0x7E, 0x18, 0x0C, 0x78 } };
+static AL_FONT_GLYPH(8) f_0x123 = { 8, 8, { 0x76, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x124 = { 8, 8, { 0x78, 0x84, 0xCC, 0xCC, 0xFC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x125 = { 8, 8, { 0xEE, 0x7B, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x126 = { 8, 8, { 0xCC, 0xFE, 0xCC, 0xFC, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x127 = { 8, 8, { 0xE0, 0xFE, 0x6C, 0x76, 0x66, 0x66, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x128 = { 8, 8, { 0x76, 0xDC, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x129 = { 8, 8, { 0x76, 0xDC, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x12A = { 8, 8, { 0x78, 0x00, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x12B = { 8, 8, { 0x78, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x12C = { 8, 8, { 0x84, 0x78, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x12D = { 8, 8, { 0xC6, 0x7C, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x12E = { 8, 8, { 0x78, 0x30, 0x30, 0x30, 0x78, 0x18, 0x30, 0x1E } };
+static AL_FONT_GLYPH(8) f_0x12F = { 8, 8, { 0x30, 0x00, 0x70, 0x30, 0x30, 0x78, 0x30, 0x1C } };
+static AL_FONT_GLYPH(8) f_0x130 = { 8, 8, { 0x10, 0x00, 0x78, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x131 = { 8, 8, { 0x00, 0x00, 0x70, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x132 = { 8, 8, { 0xEE, 0x42, 0x42, 0x42, 0x52, 0x52, 0xEC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x133 = { 8, 8, { 0x42, 0x00, 0xC6, 0x42, 0x42, 0x42, 0xE2, 0x0C } };
+static AL_FONT_GLYPH(8) f_0x134 = { 8, 8, { 0x7C, 0x82, 0x0C, 0x0C, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x135 = { 8, 8, { 0x7C, 0xC6, 0x1C, 0x0C, 0x0C, 0xCC, 0xCC, 0x78 } };
+static AL_FONT_GLYPH(8) f_0x136 = { 8, 8, { 0xE6, 0x6C, 0x78, 0x6C, 0xE6, 0x30, 0x18, 0xF0 } };
+static AL_FONT_GLYPH(8) f_0x137 = { 8, 8, { 0xE0, 0x66, 0x6C, 0x78, 0x6C, 0xE6, 0x30, 0xE0 } };
+static AL_FONT_GLYPH(8) f_0x138 = { 8, 8, { 0x00, 0x00, 0xE6, 0x6C, 0x78, 0x6C, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x139 = { 8, 8, { 0xF3, 0x66, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x13A = { 8, 8, { 0x73, 0x36, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x13B = { 8, 8, { 0xF0, 0x60, 0x62, 0x66, 0xFE, 0x18, 0x0C, 0x78 } };
+static AL_FONT_GLYPH(8) f_0x13C = { 8, 8, { 0x70, 0x30, 0x30, 0x30, 0x30, 0x78, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x13D = { 8, 8, { 0xF5, 0x66, 0x60, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x13E = { 8, 8, { 0x75, 0x36, 0x30, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x13F = { 8, 8, { 0xF0, 0x60, 0x64, 0x60, 0x62, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x140 = { 8, 8, { 0x70, 0x30, 0x30, 0x32, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x141 = { 8, 8, { 0xF0, 0x60, 0x70, 0x60, 0xE2, 0x66, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x142 = { 8, 8, { 0x70, 0x30, 0x38, 0x30, 0x70, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x143 = { 8, 8, { 0x0C, 0x18, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x144 = { 8, 8, { 0x1C, 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x145 = { 8, 8, { 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x30, 0x18, 0xF0 } };
+static AL_FONT_GLYPH(8) f_0x146 = { 8, 8, { 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x30, 0xE0 } };
+static AL_FONT_GLYPH(8) f_0x147 = { 8, 8, { 0x6C, 0x38, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x148 = { 8, 8, { 0x6C, 0x38, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x149 = { 8, 8, { 0xC0, 0x80, 0x5C, 0x66, 0x66, 0x66, 0x66, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x14A = { 8, 8, { 0x00, 0xCC, 0xEC, 0xFC, 0xDC, 0xCC, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x14B = { 8, 8, { 0x00, 0xB8, 0xCC, 0xCC, 0xCC, 0xCC, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x14C = { 8, 8, { 0xFE, 0x00, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x14D = { 8, 8, { 0x00, 0xFC, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x14E = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x14F = { 8, 8, { 0x6C, 0x38, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x150 = { 8, 8, { 0x36, 0x6C, 0x7C, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x151 = { 8, 8, { 0x36, 0x6C, 0x00, 0x78, 0xCC, 0xCC, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x152 = { 8, 8, { 0x7E, 0xDA, 0x88, 0x8C, 0x88, 0xDA, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x153 = { 8, 8, { 0x00, 0x00, 0x6C, 0x92, 0x9E, 0x90, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x154 = { 8, 8, { 0x0C, 0x18, 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x155 = { 8, 8, { 0x0C, 0x18, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x156 = { 8, 8, { 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x30, 0x18, 0xF0 } };
+static AL_FONT_GLYPH(8) f_0x157 = { 8, 8, { 0x00, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x30, 0xE0 } };
+static AL_FONT_GLYPH(8) f_0x158 = { 8, 8, { 0x6C, 0x38, 0xFC, 0x66, 0x7C, 0x6C, 0xE6, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x159 = { 8, 8, { 0x6C, 0x38, 0xDC, 0x76, 0x62, 0x60, 0xF0, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x15A = { 8, 8, { 0x0C, 0x18, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x15B = { 8, 8, { 0x0C, 0x18, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x15C = { 8, 8, { 0x7C, 0x82, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x15D = { 8, 8, { 0x7C, 0xC6, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x15E = { 8, 8, { 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x18, 0x0C, 0x78 } };
+static AL_FONT_GLYPH(8) f_0x15F = { 8, 8, { 0x00, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x160 = { 8, 8, { 0x6C, 0x38, 0x7C, 0xE0, 0x78, 0x0E, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x161 = { 8, 8, { 0x6C, 0x38, 0x7C, 0xC0, 0x70, 0x1C, 0xF8, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x162 = { 8, 8, { 0xFC, 0x30, 0x30, 0x30, 0x78, 0x18, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x163 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0x34, 0x18, 0x0C, 0x38 } };
+static AL_FONT_GLYPH(8) f_0x164 = { 8, 8, { 0x6C, 0x38, 0xFC, 0x30, 0x30, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x165 = { 8, 8, { 0x12, 0x3A, 0xFC, 0x30, 0x30, 0x34, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x166 = { 8, 8, { 0xFC, 0xB4, 0x30, 0x30, 0xFC, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x167 = { 8, 8, { 0x10, 0x30, 0xFC, 0x30, 0xFC, 0x34, 0x18, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x168 = { 8, 8, { 0x76, 0xDC, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x169 = { 8, 8, { 0x76, 0xDC, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16A = { 8, 8, { 0xFE, 0x00, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16B = { 8, 8, { 0x00, 0xFE, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16C = { 8, 8, { 0x6C, 0x38, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16D = { 8, 8, { 0x6C, 0x38, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16E = { 8, 8, { 0x38, 0x6C, 0xFE, 0xD6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x16F = { 8, 8, { 0x38, 0x6C, 0x38, 0xDC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x170 = { 8, 8, { 0x36, 0x6C, 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x171 = { 8, 8, { 0x36, 0x6C, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x172 = { 8, 8, { 0xC6, 0xC6, 0xC6, 0xC6, 0x7C, 0x30, 0x60, 0x3C } };
+static AL_FONT_GLYPH(8) f_0x173 = { 8, 8, { 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0x7E, 0x18, 0x0E } };
+static AL_FONT_GLYPH(8) f_0x174 = { 8, 8, { 0x7C, 0x82, 0xC6, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x175 = { 8, 8, { 0x7C, 0xC6, 0x00, 0xC6, 0xD6, 0xFE, 0x6C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x176 = { 8, 8, { 0x7C, 0x82, 0xCC, 0xCC, 0x78, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x177 = { 8, 8, { 0x7C, 0xC6, 0xCC, 0xCC, 0xCC, 0x7C, 0x0C, 0xF8 } };
+static AL_FONT_GLYPH(8) f_0x178 = { 8, 8, { 0xCC, 0x00, 0xCC, 0xCC, 0x78, 0x30, 0x78, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x179 = { 8, 8, { 0x0C, 0x18, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17A = { 8, 8, { 0x0C, 0x18, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17B = { 8, 8, { 0x10, 0x00, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17C = { 8, 8, { 0x10, 0x00, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17D = { 8, 8, { 0x6C, 0x38, 0xFE, 0x8C, 0x18, 0x32, 0xFE, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17E = { 8, 8, { 0x6C, 0x38, 0xFC, 0x98, 0x30, 0x64, 0xFC, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x17F = { 8, 8, { 0x38, 0x6C, 0x64, 0xE0, 0x60, 0x60, 0xE0, 0x00 } };
 
 /* list of Extended-A characters */
 static FONT_GLYPH *extended_a_data[] = {
-	&f_0x100, &f_0x101, &f_0x102, &f_0x103, &f_0x104, &f_0x105, &f_0x106, &f_0x107,
-	&f_0x108, &f_0x109, &f_0x10A, &f_0x10B, &f_0x10C, &f_0x10D, &f_0x10E, &f_0x10F,
-	&f_0x110, &f_0x111, &f_0x112, &f_0x113, &f_0x114, &f_0x115, &f_0x116, &f_0x117,
-	&f_0x118, &f_0x119, &f_0x11A, &f_0x11B, &f_0x11C, &f_0x11D, &f_0x11E, &f_0x11F,
-	&f_0x120, &f_0x121, &f_0x122, &f_0x123, &f_0x124, &f_0x125, &f_0x126, &f_0x127,
-	&f_0x128, &f_0x129, &f_0x12A, &f_0x12B, &f_0x12C, &f_0x12D, &f_0x12E, &f_0x12F,
-	&f_0x130, &f_0x131, &f_0x132, &f_0x133, &f_0x134, &f_0x135, &f_0x136, &f_0x137,
-	&f_0x138, &f_0x139, &f_0x13A, &f_0x13B, &f_0x13C, &f_0x13D, &f_0x13E, &f_0x13F,
-	&f_0x140, &f_0x141, &f_0x142, &f_0x143, &f_0x144, &f_0x145, &f_0x146, &f_0x147,
-	&f_0x148, &f_0x149, &f_0x14A, &f_0x14B, &f_0x14C, &f_0x14D, &f_0x14E, &f_0x14F,
-	&f_0x150, &f_0x151, &f_0x152, &f_0x153, &f_0x154, &f_0x155, &f_0x156, &f_0x157,
-	&f_0x158, &f_0x159, &f_0x15A, &f_0x15B, &f_0x15C, &f_0x15D, &f_0x15E, &f_0x15F,
-	&f_0x160, &f_0x161, &f_0x162, &f_0x163, &f_0x164, &f_0x165, &f_0x166, &f_0x167,
-	&f_0x168, &f_0x169, &f_0x16A, &f_0x16B, &f_0x16C, &f_0x16D, &f_0x16E, &f_0x16F,
-	&f_0x170, &f_0x171, &f_0x172, &f_0x173, &f_0x174, &f_0x175, &f_0x176, &f_0x177,
-	&f_0x178, &f_0x179, &f_0x17A, &f_0x17B, &f_0x17C, &f_0x17D, &f_0x17E, &f_0x17F
+	AL_GLYPH_PTR(f_0x100), AL_GLYPH_PTR(f_0x101), AL_GLYPH_PTR(f_0x102), AL_GLYPH_PTR(f_0x103), AL_GLYPH_PTR(f_0x104), AL_GLYPH_PTR(f_0x105), AL_GLYPH_PTR(f_0x106), AL_GLYPH_PTR(f_0x107),
+	AL_GLYPH_PTR(f_0x108), AL_GLYPH_PTR(f_0x109), AL_GLYPH_PTR(f_0x10A), AL_GLYPH_PTR(f_0x10B), AL_GLYPH_PTR(f_0x10C), AL_GLYPH_PTR(f_0x10D), AL_GLYPH_PTR(f_0x10E), AL_GLYPH_PTR(f_0x10F),
+	AL_GLYPH_PTR(f_0x110), AL_GLYPH_PTR(f_0x111), AL_GLYPH_PTR(f_0x112), AL_GLYPH_PTR(f_0x113), AL_GLYPH_PTR(f_0x114), AL_GLYPH_PTR(f_0x115), AL_GLYPH_PTR(f_0x116), AL_GLYPH_PTR(f_0x117),
+	AL_GLYPH_PTR(f_0x118), AL_GLYPH_PTR(f_0x119), AL_GLYPH_PTR(f_0x11A), AL_GLYPH_PTR(f_0x11B), AL_GLYPH_PTR(f_0x11C), AL_GLYPH_PTR(f_0x11D), AL_GLYPH_PTR(f_0x11E), AL_GLYPH_PTR(f_0x11F),
+	AL_GLYPH_PTR(f_0x120), AL_GLYPH_PTR(f_0x121), AL_GLYPH_PTR(f_0x122), AL_GLYPH_PTR(f_0x123), AL_GLYPH_PTR(f_0x124), AL_GLYPH_PTR(f_0x125), AL_GLYPH_PTR(f_0x126), AL_GLYPH_PTR(f_0x127),
+	AL_GLYPH_PTR(f_0x128), AL_GLYPH_PTR(f_0x129), AL_GLYPH_PTR(f_0x12A), AL_GLYPH_PTR(f_0x12B), AL_GLYPH_PTR(f_0x12C), AL_GLYPH_PTR(f_0x12D), AL_GLYPH_PTR(f_0x12E), AL_GLYPH_PTR(f_0x12F),
+	AL_GLYPH_PTR(f_0x130), AL_GLYPH_PTR(f_0x131), AL_GLYPH_PTR(f_0x132), AL_GLYPH_PTR(f_0x133), AL_GLYPH_PTR(f_0x134), AL_GLYPH_PTR(f_0x135), AL_GLYPH_PTR(f_0x136), AL_GLYPH_PTR(f_0x137),
+	AL_GLYPH_PTR(f_0x138), AL_GLYPH_PTR(f_0x139), AL_GLYPH_PTR(f_0x13A), AL_GLYPH_PTR(f_0x13B), AL_GLYPH_PTR(f_0x13C), AL_GLYPH_PTR(f_0x13D), AL_GLYPH_PTR(f_0x13E), AL_GLYPH_PTR(f_0x13F),
+	AL_GLYPH_PTR(f_0x140), AL_GLYPH_PTR(f_0x141), AL_GLYPH_PTR(f_0x142), AL_GLYPH_PTR(f_0x143), AL_GLYPH_PTR(f_0x144), AL_GLYPH_PTR(f_0x145), AL_GLYPH_PTR(f_0x146), AL_GLYPH_PTR(f_0x147),
+	AL_GLYPH_PTR(f_0x148), AL_GLYPH_PTR(f_0x149), AL_GLYPH_PTR(f_0x14A), AL_GLYPH_PTR(f_0x14B), AL_GLYPH_PTR(f_0x14C), AL_GLYPH_PTR(f_0x14D), AL_GLYPH_PTR(f_0x14E), AL_GLYPH_PTR(f_0x14F),
+	AL_GLYPH_PTR(f_0x150), AL_GLYPH_PTR(f_0x151), AL_GLYPH_PTR(f_0x152), AL_GLYPH_PTR(f_0x153), AL_GLYPH_PTR(f_0x154), AL_GLYPH_PTR(f_0x155), AL_GLYPH_PTR(f_0x156), AL_GLYPH_PTR(f_0x157),
+	AL_GLYPH_PTR(f_0x158), AL_GLYPH_PTR(f_0x159), AL_GLYPH_PTR(f_0x15A), AL_GLYPH_PTR(f_0x15B), AL_GLYPH_PTR(f_0x15C), AL_GLYPH_PTR(f_0x15D), AL_GLYPH_PTR(f_0x15E), AL_GLYPH_PTR(f_0x15F),
+	AL_GLYPH_PTR(f_0x160), AL_GLYPH_PTR(f_0x161), AL_GLYPH_PTR(f_0x162), AL_GLYPH_PTR(f_0x163), AL_GLYPH_PTR(f_0x164), AL_GLYPH_PTR(f_0x165), AL_GLYPH_PTR(f_0x166), AL_GLYPH_PTR(f_0x167),
+	AL_GLYPH_PTR(f_0x168), AL_GLYPH_PTR(f_0x169), AL_GLYPH_PTR(f_0x16A), AL_GLYPH_PTR(f_0x16B), AL_GLYPH_PTR(f_0x16C), AL_GLYPH_PTR(f_0x16D), AL_GLYPH_PTR(f_0x16E), AL_GLYPH_PTR(f_0x16F),
+	AL_GLYPH_PTR(f_0x170), AL_GLYPH_PTR(f_0x171), AL_GLYPH_PTR(f_0x172), AL_GLYPH_PTR(f_0x173), AL_GLYPH_PTR(f_0x174), AL_GLYPH_PTR(f_0x175), AL_GLYPH_PTR(f_0x176), AL_GLYPH_PTR(f_0x177),
+	AL_GLYPH_PTR(f_0x178), AL_GLYPH_PTR(f_0x179), AL_GLYPH_PTR(f_0x17A), AL_GLYPH_PTR(f_0x17B), AL_GLYPH_PTR(f_0x17C), AL_GLYPH_PTR(f_0x17D), AL_GLYPH_PTR(f_0x17E), AL_GLYPH_PTR(f_0x17F)
 };
 
 /* euro character (0x20AC) */
-static FONT_GLYPH f_0x20AC = { 8, 8, { 0x3C, 0x62, 0xF8, 0x60, 0xF8, 0x62, 0x3C, 0x00 } };
+static AL_FONT_GLYPH(8) f_0x20AC = { 8, 8, { 0x3C, 0x62, 0xF8, 0x60, 0xF8, 0x62, 0x3C, 0x00 } };
 
 /* euro character */
 static FONT_GLYPH *euro_data[] = {
-	&f_0x20AC
+	AL_GLYPH_PTR(f_0x20AC)
 };
 
 /* allegro_404_char:
@@ -10167,6 +10398,868 @@ FONT *font = &default_font;
  */
 unsigned long _blender_black(unsigned long x, unsigned long y, unsigned long n) { return 0; }
 
+/* _al_srand / _al_rand (from libc.c): rand() replacement with guaranteed
+ * randomness in the lower 16 bits; used by the dissolve blenders. The seed is
+ * unsigned so the LCG wraps without signed-overflow UB. */
+static unsigned int _al_rand_seed = 0;
+
+void _al_srand(int seed) { _al_rand_seed = (unsigned int)seed; }
+
+int _al_rand(void) {
+	_al_rand_seed = (_al_rand_seed + 1) * 1103515245u + 12345u;
+	return (int)((_al_rand_seed >> 16) & _AL_RAND_MAX);
+}
+
+/* --- remainder of colblend.c (truecolor blenders + set_*_blender), restored from Allegro 4.4.3 --- */
+
+#if (defined ALLEGRO_COLOR24) || (defined ALLEGRO_COLOR32)
+
+#if 1 /* C version: the amalgamation has no i386 asm */
+      /* i386 asm version is in imisc.s */
+
+/* _blender_trans24:
+ *  24 bit trans blender function.
+ */
+unsigned long _blender_trans24(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long res, g;
+
+	if (n)
+		n++;
+
+	res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
+	y &= 0xFF00;
+	x &= 0xFF00;
+	g = (x - y) * n / 256 + y;
+
+	res &= 0xFF00FF;
+	g &= 0xFF00;
+
+	return res | g;
+}
+
+#endif /* C version */
+
+/* _blender_alpha24:
+ *  Combines a 32 bit RGBA sprite with a 24 bit RGB destination.
+ */
+unsigned long _blender_alpha24(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long xx = makecol24(getr32(x), getg32(x), getb32(x));
+	unsigned long res, g;
+
+	n = geta32(x);
+
+	if (n)
+		n++;
+
+	res = ((xx & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
+	y &= 0xFF00;
+	xx &= 0xFF00;
+	g = (xx - y) * n / 256 + y;
+
+	res &= 0xFF00FF;
+	g &= 0xFF00;
+
+	return res | g;
+}
+
+/* _blender_alpha32:
+ *  Combines a 32 bit RGBA sprite with a 32 bit RGB destination.
+ */
+unsigned long _blender_alpha32(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long res, g;
+
+	n = geta32(x);
+
+	if (n)
+		n++;
+
+	res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
+	y &= 0xFF00;
+	x &= 0xFF00;
+	g = (x - y) * n / 256 + y;
+
+	res &= 0xFF00FF;
+	g &= 0xFF00;
+
+	return res | g;
+}
+
+/* _blender_alpha24_bgr:
+ *  Combines a 32 bit RGBA sprite with a 24 bit RGB destination, optimised
+ *  for when one is in a BGR format and the other is RGB.
+ */
+unsigned long _blender_alpha24_bgr(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long res, g;
+
+	n = x >> 24;
+
+	if (n)
+		n++;
+
+	x = ((x >> 16) & 0xFF) | (x & 0xFF00) | ((x << 16) & 0xFF0000);
+
+	res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
+	y &= 0xFF00;
+	x &= 0xFF00;
+	g = (x - y) * n / 256 + y;
+
+	res &= 0xFF00FF;
+	g &= 0xFF00;
+
+	return res | g;
+}
+
+/* _blender_add24:
+ *  24 bit additive blender function.
+ */
+unsigned long _blender_add24(unsigned long x, unsigned long y, unsigned long n) {
+	int r = getr24(y) + getr24(x) * n / 256;
+	int g = getg24(y) + getg24(x) * n / 256;
+	int b = getb24(y) + getb24(x) * n / 256;
+
+	r = MIN(r, 255);
+	g = MIN(g, 255);
+	b = MIN(b, 255);
+
+	return makecol24(r, g, b);
+}
+
+/* _blender_burn24:
+ *  24 bit burn blender function.
+ */
+unsigned long _blender_burn24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, MAX(getr24(x) - getr24(y), 0),
+	             MAX(getg24(x) - getg24(y), 0),
+	             MAX(getb24(x) - getb24(y), 0));
+}
+
+/* _blender_color24:
+ *  24 bit color blender function.
+ */
+unsigned long _blender_color24(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr24(x), getg24(x), getb24(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr24(y), getg24(y), getb24(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol24(r, g, b);
+}
+
+/* _blender_difference24:
+ *  24 bit difference blender function.
+ */
+unsigned long _blender_difference24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, ABS(getr24(y) - getr24(x)),
+	             ABS(getg24(y) - getg24(x)),
+	             ABS(getb24(y) - getb24(x)));
+}
+
+/* _blender_dissolve24:
+ *  24 bit dissolve blender function.
+ */
+unsigned long _blender_dissolve24(unsigned long x, unsigned long y, unsigned long n) {
+	if (n == 255)
+		return x;
+
+	return ((_al_rand() & 255) < (int)n) ? x : y;
+}
+
+/* _blender_dodge24:
+ *  24 bit dodge blender function.
+ */
+unsigned long _blender_dodge24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, getr24(x) + (getr24(y) * n / 256),
+	             getg24(x) + (getg24(y) * n / 256),
+	             getb24(x) + (getb24(y) * n / 256));
+}
+
+/* _blender_hue24:
+ *  24 bit hue blender function.
+ */
+unsigned long _blender_hue24(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr24(x), getg24(x), getb24(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr24(y), getg24(y), getb24(y), &yh, &ys, &yv);
+
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol24(r, g, b);
+}
+
+/* _blender_invert24:
+ *  24 bit invert blender function.
+ */
+unsigned long _blender_invert24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, 255 - getr24(x), 255 - getg24(x), 255 - getb24(x));
+}
+
+/* _blender_luminance24:
+ *  24 bit luminance blender function.
+ */
+unsigned long _blender_luminance24(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr24(x), getg24(x), getb24(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr24(y), getg24(y), getb24(y), &yh, &ys, &yv);
+
+	xv = T(xv, yv, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol24(r, g, b);
+}
+
+/* _blender_multiply24:
+ *  24 bit multiply blender function.
+ */
+unsigned long _blender_multiply24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, getr24(x) * getr24(y) / 256,
+	             getg24(x) * getg24(y) / 256,
+	             getb24(x) * getb24(y) / 256);
+}
+
+/* _blender_saturation24:
+ *  24 bit saturation blender function.
+ */
+unsigned long _blender_saturation24(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr24(x), getg24(x), getb24(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr24(y), getg24(y), getb24(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol24(r, g, b);
+}
+
+/* _blender_screen24:
+ *  24 bit screen blender function.
+ */
+unsigned long _blender_screen24(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(24, 255 - ((255 - getr24(x)) * (255 - getr24(y))) / 256,
+	             255 - ((255 - getg24(x)) * (255 - getg24(y))) / 256,
+	             255 - ((255 - getb24(x)) * (255 - getb24(y))) / 256);
+}
+
+#endif /* end of 24/32 bit routines */
+
+#if defined ALLEGRO_COLOR16 /* covers 15 bpp too */
+
+/* _blender_trans16:
+ *  16 bit trans blender function.
+ */
+unsigned long _blender_trans16(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x & 0xFFFF) | (x << 16)) & 0x7E0F81F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
+
+	result = ((x - y) * n / 32 + y) & 0x7E0F81F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha16:
+ *  Combines a 32 bit RGBA sprite with a 16 bit RGB destination.
+ */
+unsigned long _blender_alpha16(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = geta32(x);
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = makecol16(getr32(x), getg32(x), getb32(x));
+
+	x = (x | (x << 16)) & 0x7E0F81F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
+
+	result = ((x - y) * n / 32 + y) & 0x7E0F81F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha16_rgb
+ *  Combines a 32 bit RGBA sprite with a 16 bit RGB destination, optimised
+ *  for when both pixels are in an RGB layout.
+ */
+unsigned long _blender_alpha16_rgb(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = x >> 24;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x >> 3) & 0x001F) | ((x >> 5) & 0x07E0) | ((x >> 8) & 0xF800);
+
+	x = (x | (x << 16)) & 0x7E0F81F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
+
+	result = ((x - y) * n / 32 + y) & 0x7E0F81F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha16_bgr
+ *  Combines a 32 bit RGBA sprite with a 16 bit RGB destination, optimised
+ *  for when one pixel is in an RGB layout and the other is BGR.
+ */
+unsigned long _blender_alpha16_bgr(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = x >> 24;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x >> 19) & 0x001F) | ((x >> 5) & 0x07E0) | ((x << 8) & 0xF800);
+
+	x = (x | (x << 16)) & 0x7E0F81F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
+
+	result = ((x - y) * n / 32 + y) & 0x7E0F81F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_add16:
+ *  16 bit additive blender function.
+ */
+unsigned long _blender_add16(unsigned long x, unsigned long y, unsigned long n) {
+	int r = getr16(y) + getr16(x) * n / 256;
+	int g = getg16(y) + getg16(x) * n / 256;
+	int b = getb16(y) + getb16(x) * n / 256;
+
+	r = MIN(r, 255);
+	g = MIN(g, 255);
+	b = MIN(b, 255);
+
+	return makecol16(r, g, b);
+}
+
+/* _blender_burn16:
+ *  16 bit burn blender function.
+ */
+unsigned long _blender_burn16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, MAX(getr16(x) - getr16(y), 0),
+	             MAX(getg16(x) - getg16(y), 0),
+	             MAX(getb16(x) - getb16(y), 0));
+}
+
+/* _blender_color16:
+ *  16 bit color blender function.
+ */
+unsigned long _blender_color16(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr16(x), getg16(x), getb16(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr16(y), getg16(y), getb16(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol16(r, g, b);
+}
+
+/* _blender_difference16:
+ *  16 bit difference blender function.
+ */
+unsigned long _blender_difference16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, ABS(getr16(y) - getr16(x)),
+	             ABS(getg16(y) - getg16(x)),
+	             ABS(getb16(y) - getb16(x)));
+}
+
+/* _blender_dissolve16:
+ *  16 bit dissolve blender function.
+ */
+unsigned long _blender_dissolve16(unsigned long x, unsigned long y, unsigned long n) {
+	if (n == 255)
+		return x;
+
+	return ((_al_rand() & 255) < (int)n) ? x : y;
+}
+
+/* _blender_dodge16:
+ *  16 bit dodge blender function.
+ */
+unsigned long _blender_dodge16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, getr16(x) + (getr16(y) * n / 256),
+	             getg16(x) + (getg16(y) * n / 256),
+	             getb16(x) + (getb16(y) * n / 256));
+}
+
+/* _blender_hue16:
+ *  16 bit hue blender function.
+ */
+unsigned long _blender_hue16(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr16(x), getg16(x), getb16(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr16(y), getg16(y), getb16(y), &yh, &ys, &yv);
+
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol16(r, g, b);
+}
+
+/* _blender_invert16:
+ *  16 bit invert blender function.
+ */
+unsigned long _blender_invert16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, 255 - getr16(x), 255 - getg16(x), 255 - getb16(x));
+}
+
+/* _blender_luminance16:
+ *  16 bit luminance blender function.
+ */
+unsigned long _blender_luminance16(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr16(x), getg16(x), getb16(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr16(y), getg16(y), getb16(y), &yh, &ys, &yv);
+
+	xv = T(xv, yv, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol16(r, g, b);
+}
+
+/* _blender_multiply16:
+ *  16 bit multiply blender function.
+ */
+unsigned long _blender_multiply16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, getr16(x) * getr16(y) / 256,
+	             getg16(x) * getg16(y) / 256,
+	             getb16(x) * getb16(y) / 256);
+}
+
+/* _blender_saturation16:
+ *  16 bit saturation blender function.
+ */
+unsigned long _blender_saturation16(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr16(x), getg16(x), getb16(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr16(y), getg16(y), getb16(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol16(r, g, b);
+}
+
+/* _blender_screen16:
+ *  16 bit screen blender function.
+ */
+unsigned long _blender_screen16(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(16, 255 - ((255 - getr16(x)) * (255 - getr16(y))) / 256,
+	             255 - ((255 - getg16(x)) * (255 - getg16(y))) / 256,
+	             255 - ((255 - getb16(x)) * (255 - getb16(y))) / 256);
+}
+
+/* _blender_trans15:
+ *  15 bit trans blender function.
+ */
+unsigned long _blender_trans15(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x & 0xFFFF) | (x << 16)) & 0x3E07C1F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
+
+	result = ((x - y) * n / 32 + y) & 0x3E07C1F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha15:
+ *  Combines a 32 bit RGBA sprite with a 15 bit RGB destination.
+ */
+unsigned long _blender_alpha15(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = geta32(x);
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = makecol15(getr32(x), getg32(x), getb32(x));
+
+	x = (x | (x << 16)) & 0x3E07C1F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
+
+	result = ((x - y) * n / 32 + y) & 0x3E07C1F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha15_rgb
+ *  Combines a 32 bit RGBA sprite with a 15 bit RGB destination, optimised
+ *  for when both pixels are in an RGB layout.
+ */
+unsigned long _blender_alpha15_rgb(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = x >> 24;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x >> 3) & 0x001F) | ((x >> 6) & 0x03E0) | ((x >> 9) & 0xEC00);
+
+	x = (x | (x << 16)) & 0x3E07C1F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
+
+	result = ((x - y) * n / 32 + y) & 0x3E07C1F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_alpha15_bgr
+ *  Combines a 32 bit RGBA sprite with a 15 bit RGB destination, optimised
+ *  for when one pixel is in an RGB layout and the other is BGR.
+ */
+unsigned long _blender_alpha15_bgr(unsigned long x, unsigned long y, unsigned long n) {
+	unsigned long result;
+
+	n = x >> 24;
+
+	if (n)
+		n = (n + 1) / 8;
+
+	x = ((x >> 19) & 0x001F) | ((x >> 6) & 0x03E0) | ((x << 7) & 0xEC00);
+
+	x = (x | (x << 16)) & 0x3E07C1F;
+	y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
+
+	result = ((x - y) * n / 32 + y) & 0x3E07C1F;
+
+	return ((result & 0xFFFF) | (result >> 16));
+}
+
+/* _blender_add15:
+ *  15 bit additive blender function.
+ */
+unsigned long _blender_add15(unsigned long x, unsigned long y, unsigned long n) {
+	int r = getr15(y) + getr15(x) * n / 256;
+	int g = getg15(y) + getg15(x) * n / 256;
+	int b = getb15(y) + getb15(x) * n / 256;
+
+	r = MIN(r, 255);
+	g = MIN(g, 255);
+	b = MIN(b, 255);
+
+	return makecol15(r, g, b);
+}
+
+/* _blender_burn15:
+ *  15 bit burn blender function.
+ */
+unsigned long _blender_burn15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, MAX(getr15(x) - getr15(y), 0),
+	             MAX(getg15(x) - getg15(y), 0),
+	             MAX(getb15(x) - getb15(y), 0));
+}
+
+/* _blender_color15:
+ *  15 bit color blender function.
+ */
+unsigned long _blender_color15(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr15(x), getg15(x), getb15(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr15(y), getg15(y), getb15(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol15(r, g, b);
+}
+
+/* _blender_difference15:
+ *  15 bit difference blender function.
+ */
+unsigned long _blender_difference15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, ABS(getr15(y) - getr15(x)),
+	             ABS(getg15(y) - getg15(x)),
+	             ABS(getb15(y) - getb15(x)));
+}
+
+/* _blender_dissolve15:
+ *  15 bit dissolve blender function.
+ */
+unsigned long _blender_dissolve15(unsigned long x, unsigned long y, unsigned long n) {
+	if (n == 255)
+		return x;
+
+	return ((_al_rand() & 255) < (int)n) ? x : y;
+}
+
+/* _blender_dodge15:
+ *  15 bit dodge blender function.
+ */
+unsigned long _blender_dodge15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, getr15(x) + (getr15(y) * n / 256),
+	             getg15(x) + (getg15(y) * n / 256),
+	             getb15(x) + (getb15(y) * n / 256));
+}
+
+/* _blender_hue15:
+ *  15 bit hue blender function.
+ */
+unsigned long _blender_hue15(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr15(x), getg15(x), getb15(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr15(y), getg15(y), getb15(y), &yh, &ys, &yv);
+
+	xh = T(xh, yh, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol15(r, g, b);
+}
+
+/* _blender_invert15:
+ *  15 bit invert blender function.
+ */
+unsigned long _blender_invert15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, 255 - getr15(x), 255 - getg15(x), 255 - getb15(x));
+}
+
+/* _blender_luminance15:
+ *  15 bit luminance blender function.
+ */
+unsigned long _blender_luminance15(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr15(x), getg15(x), getb15(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr15(y), getg15(y), getb15(y), &yh, &ys, &yv);
+
+	xv = T(xv, yv, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol15(r, g, b);
+}
+
+/* _blender_multiply15:
+ *  15 bit multiply blender function.
+ */
+unsigned long _blender_multiply15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, getr15(x) * getr15(y) / 256,
+	             getg15(x) * getg15(y) / 256,
+	             getb15(x) * getb15(y) / 256);
+}
+
+/* _blender_saturation15:
+ *  15 bit saturation blender function.
+ */
+unsigned long _blender_saturation15(unsigned long x, unsigned long y, unsigned long n) {
+	float xh, xs, xv;
+	float yh, ys, yv;
+	int r, g, b;
+
+	rgb_to_hsv(getr15(x), getg15(x), getb15(x), &xh, &xs, &xv);
+	rgb_to_hsv(getr15(y), getg15(y), getb15(y), &yh, &ys, &yv);
+
+	xs = T(xs, ys, n);
+
+	hsv_to_rgb(xh, xs, xv, &r, &g, &b);
+
+	return makecol15(r, g, b);
+}
+
+/* _blender_screen15:
+ *  15 bit screen blender function.
+ */
+unsigned long _blender_screen15(unsigned long x, unsigned long y, unsigned long n) {
+	return BLEND(15, 255 - ((255 - getr15(x)) * (255 - getr15(y))) / 256,
+	             255 - ((255 - getg15(x)) * (255 - getg15(y))) / 256,
+	             255 - ((255 - getb15(x)) * (255 - getb15(y))) / 256);
+}
+
+#endif /* end of 15/16 bit routines */
+
+#ifdef ALLEGRO_COLOR16
+#define BF16(name) name
+#else
+#define BF16(name) _blender_black
+#endif
+
+#if (defined ALLEGRO_COLOR24) || (defined ALLEGRO_COLOR32)
+#define BF24(name) name
+#else
+#define BF24(name) _blender_black
+#endif
+
+/* these functions are all the same, so we can generate them with a macro */
+#define SET_BLENDER_FUNC(name)                                             \
+	void set_##name##_blender(int r, int g, int b, int a) {                \
+		set_blender_mode(BF16(_blender_##name##15),                        \
+		                 BF16(_blender_##name##16),                        \
+		                 BF24(_blender_##name##24),                        \
+		                 r, g, b, a);                                      \
+	}
+
+SET_BLENDER_FUNC(trans)
+SET_BLENDER_FUNC(add)
+SET_BLENDER_FUNC(burn)
+SET_BLENDER_FUNC(color)
+SET_BLENDER_FUNC(difference)
+SET_BLENDER_FUNC(dissolve)
+SET_BLENDER_FUNC(dodge)
+SET_BLENDER_FUNC(hue)
+SET_BLENDER_FUNC(invert)
+SET_BLENDER_FUNC(luminance)
+SET_BLENDER_FUNC(multiply)
+SET_BLENDER_FUNC(saturation)
+SET_BLENDER_FUNC(screen)
+
+/* set_alpha_blender:
+ *  Sets the special RGBA blending mode.
+ */
+void set_alpha_blender(void) {
+	BLENDER_FUNC f15, f16, f24, f32;
+	int r, b;
+
+	/* check which way around the 32 bit pixels are */
+	if ((_rgb_g_shift_32 == 8) && (_rgb_a_shift_32 == 24)) {
+		r = (_rgb_r_shift_32) ? 1 : 0;
+		b = (_rgb_b_shift_32) ? 1 : 0;
+	} else
+		r = b = 0;
+
+#ifdef ALLEGRO_COLOR16
+
+	/* decide which 15 bit blender to use */
+	if ((_rgb_r_shift_15 == r * 10) && (_rgb_g_shift_15 == 5) && (_rgb_b_shift_15 == b * 10))
+		f15 = _blender_alpha15_rgb;
+	else if ((_rgb_r_shift_15 == b * 10) && (_rgb_g_shift_15 == 5) && (_rgb_b_shift_15 == r * 10))
+		f15 = _blender_alpha15_bgr;
+	else
+		f15 = _blender_alpha15;
+
+	/* decide which 16 bit blender to use */
+	if ((_rgb_r_shift_16 == r * 11) && (_rgb_g_shift_16 == 5) && (_rgb_b_shift_16 == b * 11))
+		f16 = _blender_alpha16_rgb;
+	else if ((_rgb_r_shift_16 == b * 11) && (_rgb_g_shift_16 == 5) && (_rgb_b_shift_16 == r * 11))
+		f16 = _blender_alpha16_bgr;
+	else
+		f16 = _blender_alpha16;
+
+#else
+
+	/* hicolor not included in this build */
+	f15 = _blender_black;
+	f16 = _blender_black;
+
+#endif
+
+#ifdef ALLEGRO_COLOR24
+
+	/* decide which 24 bit blender to use */
+	if ((_rgb_r_shift_24 == r * 16) && (_rgb_g_shift_24 == 8) && (_rgb_b_shift_24 == b * 16))
+		f24 = _blender_alpha32;
+	else if ((_rgb_r_shift_24 == b * 16) && (_rgb_g_shift_24 == 8) && (_rgb_b_shift_24 == r * 16))
+		f24 = _blender_alpha24_bgr;
+	else
+		f24 = _blender_alpha24;
+
+#else
+
+	/* 24 bit color not included in this build */
+	f24 = _blender_black;
+
+#endif
+
+#ifdef ALLEGRO_COLOR32
+	f32 = _blender_alpha32;
+#else
+	f32 = _blender_black;
+#endif
+
+	set_blender_mode_ex(_blender_black, _blender_black, _blender_black,
+	                    f32, f15, f16, f24, 0, 0, 0, 0);
+}
+
+#ifdef ALLEGRO_COLOR32
+
+/* _blender_write_alpha:
+ *  Overlays an alpha channel onto an existing 32 bit RGBA bitmap.
+ */
+unsigned long _blender_write_alpha(unsigned long x, unsigned long y, unsigned long n) {
+	return (y & 0xFFFFFF) | (x << 24);
+}
+
+#endif
+
+/* set_write_alpha_blender:
+ *  Sets the special RGBA editing mode.
+ */
+void set_write_alpha_blender(void) {
+	BLENDER_FUNC f32;
+
+#ifdef ALLEGRO_COLOR32
+	f32 = _blender_write_alpha;
+#else
+	f32 = _blender_black;
+#endif
+
+	set_blender_mode_ex(_blender_black, _blender_black, _blender_black,
+	                    f32,
+	                    _blender_black, _blender_black, _blender_black,
+	                    0, 0, 0, 0);
+}
+
 /*
  * List of available bitmap vtables, kept in a seperate file so that
  * they can be overriden by user programs.
@@ -10642,6 +11735,16 @@ BITMAP *_fixup_loaded_bitmap(BITMAP *bmp, PALETTE pal, int bpp) {
 	return b2;
 }
 
+/* An AL_FILE: see al_io_open_memory below. */
+typedef struct AL_FILE {
+	int kind; /* AL_FILE_MEMORY, AL_FILE_BUFFER */
+	const unsigned char *data; /* memory: data, buffer: buf */
+	unsigned char *buf;
+	long size, pos, cap;
+} AL_FILE;
+
+enum { AL_FILE_MEMORY, AL_FILE_BUFFER };
+
 /* raw_tga_read8:
  *  Helper for reading 256-color raw data from TGA files.
  */
@@ -10655,9 +11758,13 @@ static void rle_tga_read8(unsigned char *b, int w, struct AL_FILE *f) {
 
 	do {
 		int count = al_io_getc(f);
+		if (count == EOF)
+			break;
 		if (count & 0x80) {
 			/* run-length packet */
 			count = (count & 0x7F) + 1;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			value = al_io_getc(f);
 			while (count--)
@@ -10665,6 +11772,8 @@ static void rle_tga_read8(unsigned char *b, int w, struct AL_FILE *f) {
 		} else {
 			/* raw packet */
 			count++;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			b = raw_tga_read8(b, count, f);
 		}
@@ -10703,9 +11812,13 @@ static void rle_tga_read32(unsigned int *b, int w, struct AL_FILE *f) {
 
 	do {
 		int count = al_io_getc(f);
+		if (count == EOF)
+			break;
 		if (count & 0x80) {
 			/* run-length packet */
 			count = (count & 0x7F) + 1;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			color = single_tga_read32(f);
 			while (count--)
@@ -10713,6 +11826,8 @@ static void rle_tga_read32(unsigned int *b, int w, struct AL_FILE *f) {
 		} else {
 			/* raw packet */
 			count++;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			b = raw_tga_read32(b, count, f);
 		}
@@ -10753,9 +11868,13 @@ static void rle_tga_read24(unsigned char *b, int w, struct AL_FILE *f) {
 
 	do {
 		int count = al_io_getc(f);
+		if (count == EOF)
+			break;
 		if (count & 0x80) {
 			/* run-length packet */
 			count = (count & 0x7F) + 1;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			color = single_tga_read24(f);
 			while (count--) {
@@ -10765,6 +11884,8 @@ static void rle_tga_read24(unsigned char *b, int w, struct AL_FILE *f) {
 		} else {
 			/* raw packet */
 			count++;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			b = raw_tga_read24(b, count, f);
 		}
@@ -10799,9 +11920,13 @@ static void rle_tga_read16(unsigned short *b, int w, struct AL_FILE *f) {
 
 	do {
 		count = al_io_getc(f);
+		if (count == EOF)
+			break;
 		if (count & 0x80) {
 			/* run-length packet */
 			count = (count & 0x7F) + 1;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			color = single_tga_read16(f);
 			while (count--)
@@ -10809,6 +11934,8 @@ static void rle_tga_read16(unsigned short *b, int w, struct AL_FILE *f) {
 		} else {
 			/* raw packet */
 			count++;
+			if (count > w - c)
+				count = w - c; /* bounded to the scanline */
 			c += count;
 			b = raw_tga_read16(b, count, f);
 		}
@@ -10820,19 +11947,6 @@ static void rle_tga_read16(unsigned short *b, int w, struct AL_FILE *f) {
  *  palette data in the specified palette (this should be an array
  *  of at least 256 RGB structures).
  */
-BITMAP *load_tga(AL_CONST char *filename, RGB *pal) {
-	ASSERT(filename);
-
-	struct AL_FILE *f = al_io_fopen(filename, F_READ);
-	if (!f)
-		return NULL;
-
-	BITMAP *bmp = load_tga_pf(f, pal);
-
-	al_io_fclose(f);
-
-	return bmp;
-}
 
 /* load_tga_pf:
  *  Like load_tga, but starts loading from the current place in the PACKFILE
@@ -10861,6 +11975,7 @@ BITMAP *load_tga_pf(struct AL_FILE *f, RGB *pal) {
 		pal = tmppal;
 	}
 
+	*allegro_errno = 0;
 	id_length = al_io_getc(f);
 	palette_type = al_io_getc(f);
 	image_type = al_io_getc(f);
@@ -10875,8 +11990,12 @@ BITMAP *load_tga_pf(struct AL_FILE *f, RGB *pal) {
 	descriptor_bits = al_io_getc(f);
 
 	al_io_fread(image_id, id_length, f);
+	if (*allegro_errno) /* truncated header */
+		return NULL;
 
 	if (palette_type == 1) {
+		if (palette_colors > 256 || (palette_entry_size != 16 && palette_entry_size != 24 && palette_entry_size != 32))
+			return NULL;
 		for (i = 0; i < palette_colors; i++) {
 			switch (palette_entry_size) {
 				case 16:
@@ -10963,12 +12082,23 @@ BITMAP *load_tga_pf(struct AL_FILE *f, RGB *pal) {
 			return NULL;
 	}
 
+	if (image_width == 0 || image_height == 0 || *allegro_errno)
+		return NULL;
+	/* the file must hold at least the smallest possible encoding of the
+	 * image: no multi-gigabyte bitmap for an 18-byte file */
+	{
+		long left = f->size - f->pos, bytes = (bpp + 7) / 8;
+		double px = (double)image_width * image_height;
+		double need = compressed ? (px + 127) / 128 * (1 + bytes) /* 128-pixel runs */
+		                         : px * bytes;
+		if (need > (double)left)
+			return NULL;
+	}
+
 	bmp = create_bitmap_ex(bpp, image_width, image_height);
 	if (!bmp) {
 		return NULL;
 	}
-
-	*allegro_errno = 0;
 
 	for (y = image_height; y; y--) {
 		yc = (descriptor_bits & 0x20) ? image_height - y : y - 1;
@@ -11027,19 +12157,6 @@ BITMAP *load_tga_pf(struct AL_FILE *f, RGB *pal) {
  *  Writes a bitmap into a TGA file, using the specified palette (this
  *  should be an array of at least 256 RGB structures).
  */
-int save_tga(AL_CONST char *filename, BITMAP *bmp, AL_CONST RGB *pal) {
-	ASSERT(filename);
-
-	struct AL_FILE *f = al_io_fopen(filename, F_WRITE);
-	if (f == NULL)
-		return -1;
-
-	int ret = save_tga_pf(f, bmp, pal);
-
-	al_io_fclose(f);
-
-	return ret;
-}
 
 /* save_tga_pf:
  *  Like save_tga but writes into the PACKFILE given instead of a new file.
@@ -11052,6 +12169,10 @@ int save_tga_pf(struct AL_FILE *f, BITMAP *bmp, AL_CONST RGB *pal) {
 	PALETTE tmppal;
 	ASSERT(f);
 	ASSERT(bmp);
+	if (bmp->w > 0xFFFF || bmp->h > 0xFFFF) { /* the header has 16-bit sizes */
+		*allegro_errno = EINVAL;
+		return -1;
+	}
 
 	if (!pal) {
 		get_palette(tmppal);
@@ -11167,72 +12288,131 @@ int save_tga_pf(struct AL_FILE *f, BITMAP *bmp, AL_CONST RGB *pal) {
  * =========
  */
 
-/* posix/stdio implementation */
+/* An AL_FILE reads a read-only block of memory or writes a growable memory
+ * buffer. The library does no file I/O of its own: everything it loads is
+ * embedded in the program, and hosts that want files read / write them
+ * themselves (see demos/host_io.h). */
 
-typedef struct AL_FILE {
-} AL_FILE;
+/* (struct AL_FILE is defined above the TGA loader) */
 
-inline static int stdio_fclose(void *userdata) {
-	FILE *fp = userdata;
-	return fclose(fp);
+static AL_FILE *al_file_new(int kind) {
+	AL_FILE *f = calloc(1, sizeof(AL_FILE));
+	if (f)
+		f->kind = kind;
+	else
+		*allegro_errno = ENOMEM;
+	return f;
 }
 
-inline static int stdio_seek(void *userdata, int n) {
-	FILE *fp = userdata;
-	return fseek(fp, n, SEEK_CUR);
-}
-
-inline static int stdio_feof(void *userdata) {
-	FILE *fp = userdata;
-	return feof(fp);
-}
-
-inline static int stdio_getc(void *userdata) {
-	FILE *fp = userdata;
-	return fgetc(fp);
-}
-
-inline static int stdio_ungetc(int c, void *userdata) {
-	FILE *fp = userdata;
-	return ungetc(c, fp);
-}
-
-inline static long stdio_fread(void *p, long n, void *userdata) {
-	FILE *fp = userdata;
-	return fread(p, 1, n, fp);
-}
-
-inline static long stdio_fwrite(AL_CONST void *p, long n, void *userdata) {
-	FILE *fp = userdata;
-	return fwrite(p, 1, n, fp);
-}
-
-inline static int stdio_putc(int c, void *userdata) {
-	FILE *fp = userdata;
-	return fputc(c, fp);
-}
-
-#define _al_open(file, mode) ((AL_FILE *)fopen(file, mode))
-
-AL_FILE *al_io_fopen(AL_CONST char *filename, AL_CONST char *mode) {
-	ASSERT(filename);
-
-	AL_FILE *fd = _al_open(filename, mode);
-
-	if (fd == NULL) {
-		*allegro_errno = errno;
-		return NULL;
+AL_FILE *al_io_open_memory(AL_CONST void *data, long size) {
+	AL_FILE *f = al_file_new(AL_FILE_MEMORY);
+	if (f) {
+		f->data = data;
+		f->size = size;
 	}
-
-	return fd;
+	return f;
 }
 
-int al_io_fclose(AL_FILE *f) { return stdio_fclose(f); }
-int al_io_fseek(AL_FILE *f, int offset) { return stdio_seek(f, offset); }
-int al_io_getc(struct AL_FILE *f) { return stdio_getc(f); }
-int al_io_putc(int c, AL_FILE *f) { return stdio_putc(c, f); }
-long al_io_fread(void *p, long n, struct AL_FILE *f) { return stdio_fread(p, n, f); }
-long al_io_fwrite(AL_CONST void *p, long n, struct AL_FILE *f) { return stdio_fwrite(p, n, f); }
+AL_FILE *al_io_open_buffer(void) { return al_file_new(AL_FILE_BUFFER); }
+
+AL_CONST void *al_io_buffer_data(AL_FILE *f, long *size) {
+	int buffer = f && f->kind == AL_FILE_BUFFER;
+	if (size)
+		*size = buffer ? f->size : 0;
+	return buffer ? f->buf : NULL;
+}
+
+/* make room for n more bytes at pos in a write buffer */
+static int al_file_reserve(AL_FILE *f, long n) {
+	if (n < 0 || n > LONG_MAX - f->pos) {
+		*allegro_errno = ENOMEM;
+		return 0;
+	}
+	if (f->pos + n <= f->cap)
+		return 1;
+	long cap = f->cap ? f->cap : 4096;
+	while (cap < f->pos + n) {
+		if (cap > LONG_MAX / 2) {
+			*allegro_errno = ENOMEM;
+			return 0;
+		}
+		cap *= 2;
+	}
+	unsigned char *b = realloc(f->buf, (size_t)cap);
+	if (!b) {
+		*allegro_errno = ENOMEM;
+		return 0;
+	}
+	f->buf = b;
+	f->cap = cap;
+	return 1;
+}
+
+int al_io_fclose(AL_FILE *f) {
+	int ret = 0;
+	if (!f)
+		return EOF;
+	free(f->buf);
+	free(f);
+	return ret;
+}
+
+int al_io_fseek(AL_FILE *f, int offset) {
+	long p = f->pos + offset;
+	if (p < 0 || (f->kind == AL_FILE_MEMORY && p > f->size))
+		return -1;
+	if (f->kind == AL_FILE_BUFFER && p > f->size) {
+		if (!al_file_reserve(f, p - f->pos))
+			return -1;
+		memset(f->buf + f->size, 0, (size_t)(p - f->size));
+		f->size = p;
+	}
+	f->pos = p;
+	return 0;
+}
+
+int al_io_feof(AL_FILE *f) {
+	return f->pos >= f->size;
+}
+
+long al_io_fread(void *p, long n, AL_FILE *f) {
+	AL_CONST unsigned char *src = f->kind == AL_FILE_MEMORY ? f->data : f->buf;
+	if (n > f->size - f->pos) {
+		n = f->size - f->pos;
+		*allegro_errno = EIO; /* short read: readers check allegro_errno */
+	}
+	if (n <= 0)
+		return 0;
+	memcpy(p, src + f->pos, (size_t)n);
+	f->pos += n;
+	return n;
+}
+
+int al_io_getc(AL_FILE *f) {
+	unsigned char c;
+	return al_io_fread(&c, 1, f) == 1 ? c : EOF;
+}
+
+long al_io_fwrite(AL_CONST void *p, long n, AL_FILE *f) {
+	if (n <= 0)
+		return 0;
+	if (f->kind != AL_FILE_BUFFER) {
+		*allegro_errno = EACCES; /* memory files are read-only */
+		return 0;
+	}
+	if (!al_file_reserve(f, n))
+		return 0;
+	memcpy(f->buf + f->pos, p, (size_t)n);
+	f->pos += n;
+	if (f->pos > f->size)
+		f->size = f->pos;
+	return n;
+}
+
+int al_io_putc(int c, AL_FILE *f) {
+	unsigned char b = (unsigned char)c;
+	return al_io_fwrite(&b, 1, f) == 1 ? b : EOF;
+}
 
 /* pack_igetw:
  *  Reads a 16 bit word from a file, using intel byte ordering.
@@ -11761,7 +12941,12 @@ static int utf8_width(AL_CONST char *s) {
 	int n = 1;
 
 	if (c & 0x80) {
-		while (c & (0x80 >> n))
+		/* the length the lead byte claims, but never past a byte that is
+		 * not a continuation (a truncated sequence, the terminating NUL) */
+		int want = 1;
+		while (want < 8 && (c & (0x80 >> want)))
+			want++;
+		while (n < want && (((unsigned char *)s)[n] & 0xC0) == 0x80)
 			n++;
 	}
 
@@ -12386,15 +13571,19 @@ static int sprint_float(STRING_ARG *string_arg, SPRINT_INFO *info, double val, i
 		format[len++] = '0';
 
 	if (info->field_width > 0)
-		len += sprintf(format + len, "%d", info->field_width);
+		len += snprintf(format + len, sizeof(format) - len, "%d", info->field_width);
 
 	if (info->precision >= 0)
-		len += sprintf(format + len, ".%d", info->precision);
+		len += snprintf(format + len, sizeof(format) - len, ".%d", info->precision);
 
 	format[len++] = conversion;
 	format[len] = 0;
 
-	len = sprintf(tmp, format, val);
+	len = snprintf(tmp, sizeof(tmp), format, val);
+	if (len < 0)
+		len = 0;
+	else if (len >= (int)sizeof(tmp))
+		len = sizeof(tmp) - 1; /* output was truncated */
 	size = len * uwidth_max(U_CURRENT) + ucwidth(0);
 
 	string_arg->data = _AL_MALLOC(size * sizeof(char));
@@ -12933,11 +14122,6 @@ PALETTE default_palette = {
 	{ 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 63, 63, 63, 0 }
 };
 
-/* colors for the standard GUI dialogs (alerts, file selector, etc) */
-int gui_fg_color = 255;
-int gui_mg_color = 8;
-int gui_bg_color = 0;
-
 /* a block of temporary working memory */
 void *_scratch_mem = NULL;
 int _scratch_mem_size = 0;
@@ -12984,497 +14168,284 @@ BITMAP *alloc_screen(int width, int height) {
 	return screen;
 }
 
-
-/* ======================================================================== */
-/* Color blending routines (from Allegro 4.4.3 colblend.c)                  */
-/* Interpolation routines by Cloud Wu and Burton Radons.                     */
-/* Alpha blending optimised by Peter Cech.                                   */
-/* ======================================================================== */
-
-#define BLEND(bpp, r, g, b)   _blender_trans##bpp(makecol##bpp(r, g, b), y, n)
-#define T(x, y, n)            (((y) - (x)) * (n) / 255 + (x))
-
-
-#if (defined ALLEGRO_COLOR24) || (defined ALLEGRO_COLOR32)
-
-
-#if (defined ALLEGRO_NO_ASM) || (!defined ALLEGRO_I386)
-
-/* _blender_trans24:
- *  24 bit trans blender function.
+/*
+ * Stretch blitting (c/cstretch.c), restored from Allegro 4.4.3 - memory bitmaps only.
+ * ===================================================================================
  */
-unsigned long _blender_trans24(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long res, g;
 
-   if (n)
-      n++;
+/* Information for stretching line */
+static struct {
+	int xcstart;  /* x counter start */
+	int sxinc;    /* amount to increment src x every time */
+	int xcdec;    /* amount to deccrement counter by, increase sptr when this reaches 0 */
+	int xcinc;    /* amount to increment counter by when it reaches 0 */
+	int linesize; /* size of a whole row of pixels */
+} _al_stretch;
 
-   res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
-   y &= 0xFF00;
-   x &= 0xFF00;
-   g = (x - y) * n / 256 + y;
+/* Stretcher macros */
+#define DECLARE_STRETCHER(type, size, put, get)                    \
+	int xc = _al_stretch.xcstart;                                  \
+	uintptr_t dend = dptr + _al_stretch.linesize;                  \
+	ASSERT(dptr);                                                  \
+	ASSERT(sptr);                                                  \
+	for (; dptr < dend; dptr += size, sptr += _al_stretch.sxinc) { \
+		put(dptr, get((type *)sptr));                              \
+		if (xc <= 0) {                                             \
+			sptr += size;                                          \
+			xc += _al_stretch.xcinc;                               \
+		} else                                                     \
+			xc -= _al_stretch.xcdec;                               \
+	}
 
-   res &= 0xFF00FF;
-   g &= 0xFF00;
+#define DECLARE_MASKED_STRETCHER(type, size, put, get, mask)       \
+	int xc = _al_stretch.xcstart;                                  \
+	uintptr_t dend = dptr + _al_stretch.linesize;                  \
+	ASSERT(dptr);                                                  \
+	ASSERT(sptr);                                                  \
+	for (; dptr < dend; dptr += size, sptr += _al_stretch.sxinc) { \
+		int color = get((type *)sptr);                             \
+		if (color != mask)                                         \
+			put(dptr, get((type *)sptr));                          \
+		if (xc <= 0) {                                             \
+			sptr += size;                                          \
+			xc += _al_stretch.xcinc;                               \
+		} else                                                     \
+			xc -= _al_stretch.xcdec;                               \
+	}
 
-   return res | g;
+#ifdef ALLEGRO_COLOR8
+static void stretch_line8(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_STRETCHER(unsigned char, 1, bmp_write8, *);
 }
 
-#endif      /* C version */
-
-
-
-/* _blender_alpha24:
- *  Combines a 32 bit RGBA sprite with a 24 bit RGB destination.
- */
-unsigned long _blender_alpha24(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long xx = makecol24(getr32(x), getg32(x), getb32(x));
-   unsigned long res, g;
-
-   n = geta32(x);
-
-   if (n)
-      n++;
-
-   res = ((xx & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
-   y &= 0xFF00;
-   xx &= 0xFF00;
-   g = (xx - y) * n / 256 + y;
-
-   res &= 0xFF00FF;
-   g &= 0xFF00;
-
-   return res | g;
+static void stretch_masked_line8(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_MASKED_STRETCHER(unsigned char, 1, bmp_write8, *, 0);
 }
-
-
-
-/* _blender_alpha32:
- *  Combines a 32 bit RGBA sprite with a 32 bit RGB destination.
- */
-unsigned long _blender_alpha32(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long res, g;
-
-   n = geta32(x);
-
-   if (n)
-      n++;
-
-   res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
-   y &= 0xFF00;
-   x &= 0xFF00;
-   g = (x - y) * n / 256 + y;
-
-   res &= 0xFF00FF;
-   g &= 0xFF00;
-
-   return res | g;
-}
-
-
-
-/* _blender_alpha24_bgr:
- *  Combines a 32 bit RGBA sprite with a 24 bit RGB destination, optimised
- *  for when one is in a BGR format and the other is RGB.
- */
-static unsigned long _blender_alpha24_bgr(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long res, g;
-
-   n = x >> 24;
-
-   if (n)
-      n++;
-
-   x = ((x>>16)&0xFF) | (x&0xFF00) | ((x<<16)&0xFF0000);
-
-   res = ((x & 0xFF00FF) - (y & 0xFF00FF)) * n / 256 + y;
-   y &= 0xFF00;
-   x &= 0xFF00;
-   g = (x - y) * n / 256 + y;
-
-   res &= 0xFF00FF;
-   g &= 0xFF00;
-
-   return res | g;
-}
-
-
-
-/* _blender_add24:
- *  24 bit additive blender function.
- */
-unsigned long _blender_add24(unsigned long x, unsigned long y, unsigned long n)
-{
-   int r = getr24(y) + getr24(x) * n / 256;
-   int g = getg24(y) + getg24(x) * n / 256;
-   int b = getb24(y) + getb24(x) * n / 256;
-
-   r = MIN(r, 255);
-   g = MIN(g, 255);
-   b = MIN(b, 255);
-
-   return makecol24(r, g, b);
-}
-
-
-#endif      /* end of 24/32 bit routines */
-
-
-#if (defined ALLEGRO_COLOR15) || (defined ALLEGRO_COLOR16)
-
-
-/* _blender_trans16:
- *  16 bit trans blender function.
- */
-unsigned long _blender_trans16(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x & 0xFFFF) | (x << 16)) & 0x7E0F81F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
-
-   result = ((x - y) * n / 32 + y) & 0x7E0F81F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha16:
- *  Combines a 32 bit RGBA sprite with a 16 bit RGB destination.
- */
-unsigned long _blender_alpha16(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = geta32(x);
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = makecol16(getr32(x), getg32(x), getb32(x));
-
-   x = (x | (x << 16)) & 0x7E0F81F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
-
-   result = ((x - y) * n / 32 + y) & 0x7E0F81F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha16_rgb */
-static unsigned long _blender_alpha16_rgb(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = x >> 24;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x>>3)&0x001F) | ((x>>5)&0x07E0) | ((x>>8)&0xF800);
-
-   x = (x | (x << 16)) & 0x7E0F81F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
-
-   result = ((x - y) * n / 32 + y) & 0x7E0F81F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha16_bgr */
-static unsigned long _blender_alpha16_bgr(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = x >> 24;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x>>19)&0x001F) | ((x>>5)&0x07E0) | ((x<<8)&0xF800);
-
-   x = (x | (x << 16)) & 0x7E0F81F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x7E0F81F;
-
-   result = ((x - y) * n / 32 + y) & 0x7E0F81F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_add16:
- *  16 bit additive blender function.
- */
-unsigned long _blender_add16(unsigned long x, unsigned long y, unsigned long n)
-{
-   int r = getr16(y) + getr16(x) * n / 256;
-   int g = getg16(y) + getg16(x) * n / 256;
-   int b = getb16(y) + getb16(x) * n / 256;
-
-   r = MIN(r, 255);
-   g = MIN(g, 255);
-   b = MIN(b, 255);
-
-   return makecol16(r, g, b);
-}
-
-
-
-/* _blender_trans15:
- *  15 bit trans blender function.
- */
-unsigned long _blender_trans15(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x & 0xFFFF) | (x << 16)) & 0x3E07C1F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
-
-   result = ((x - y) * n / 32 + y) & 0x3E07C1F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha15:
- *  Combines a 32 bit RGBA sprite with a 15 bit RGB destination.
- */
-unsigned long _blender_alpha15(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = geta32(x);
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = makecol15(getr32(x), getg32(x), getb32(x));
-
-   x = (x | (x << 16)) & 0x3E07C1F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
-
-   result = ((x - y) * n / 32 + y) & 0x3E07C1F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha15_rgb */
-static unsigned long _blender_alpha15_rgb(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = x >> 24;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x>>3)&0x001F) | ((x>>6)&0x03E0) | ((x>>9)&0xEC00);
-
-   x = (x | (x << 16)) & 0x3E07C1F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
-
-   result = ((x - y) * n / 32 + y) & 0x3E07C1F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_alpha15_bgr */
-static unsigned long _blender_alpha15_bgr(unsigned long x, unsigned long y, unsigned long n)
-{
-   unsigned long result;
-
-   n = x >> 24;
-
-   if (n)
-      n = (n + 1) / 8;
-
-   x = ((x>>19)&0x001F) | ((x>>6)&0x03E0) | ((x<<7)&0xEC00);
-
-   x = (x | (x << 16)) & 0x3E07C1F;
-   y = ((y & 0xFFFF) | (y << 16)) & 0x3E07C1F;
-
-   result = ((x - y) * n / 32 + y) & 0x3E07C1F;
-
-   return ((result & 0xFFFF) | (result >> 16));
-}
-
-
-
-/* _blender_add15:
- *  15 bit additive blender function.
- */
-unsigned long _blender_add15(unsigned long x, unsigned long y, unsigned long n)
-{
-   int r = getr15(y) + getr15(x) * n / 256;
-   int g = getg15(y) + getg15(x) * n / 256;
-   int b = getb15(y) + getb15(x) * n / 256;
-
-   r = MIN(r, 255);
-   g = MIN(g, 255);
-   b = MIN(b, 255);
-
-   return makecol15(r, g, b);
-}
-
-
-#endif      /* end of 15/16 bit routines */
-
-
+#endif
 
 #ifdef ALLEGRO_COLOR16
-   #define BF16(name)   name
-#else
-   #define BF16(name)   _blender_black
-#endif
-
-
-#if (defined ALLEGRO_COLOR24) || (defined ALLEGRO_COLOR32)
-   #define BF24(name)   name
-#else
-   #define BF24(name)   _blender_black
-#endif
-
-
-
-/* these functions are all the same, so we can generate them with a macro */
-#define SET_BLENDER_FUNC(name)                                 \
-   void set_##name##_blender(int r, int g, int b, int a)       \
-   {                                                           \
-      set_blender_mode(BF16(_blender_##name##15),              \
-                       BF16(_blender_##name##16),              \
-                       BF24(_blender_##name##24),              \
-                       r, g, b, a);                            \
-   }
-
-
-SET_BLENDER_FUNC(trans);
-SET_BLENDER_FUNC(add);
-
-
-
-/* set_alpha_blender:
- *  Sets the special RGBA blending mode.
- */
-void set_alpha_blender(void)
-{
-   BLENDER_FUNC f15, f16, f24, f32;
-   int r, b;
-
-   /* check which way around the 32 bit pixels are */
-   if ((_rgb_g_shift_32 == 8) && (_rgb_a_shift_32 == 24)) {
-      r = (_rgb_r_shift_32) ? 1 : 0;
-      b = (_rgb_b_shift_32) ? 1 : 0;
-   }
-   else
-      r = b = 0;
-
-   #ifdef ALLEGRO_COLOR16
-
-      /* decide which 15 bit blender to use */
-      if ((_rgb_r_shift_15 == r*10) && (_rgb_g_shift_15 == 5) && (_rgb_b_shift_15 == b*10))
-         f15 = _blender_alpha15_rgb;
-      else if ((_rgb_r_shift_15 == b*10) && (_rgb_g_shift_15 == 5) && (_rgb_b_shift_15 == r*10))
-         f15 = _blender_alpha15_bgr;
-      else
-         f15 = _blender_alpha15;
-
-      /* decide which 16 bit blender to use */
-      if ((_rgb_r_shift_16 == r*11) && (_rgb_g_shift_16 == 5) && (_rgb_b_shift_16 == b*11))
-         f16 = _blender_alpha16_rgb;
-      else if ((_rgb_r_shift_16 == b*11) && (_rgb_g_shift_16 == 5) && (_rgb_b_shift_16 == r*11))
-         f16 = _blender_alpha16_bgr;
-      else
-         f16 = _blender_alpha16;
-
-   #else
-
-      f15 = _blender_black;
-      f16 = _blender_black;
-
-   #endif
-
-   #ifdef ALLEGRO_COLOR24
-
-      /* decide which 24 bit blender to use */
-      if ((_rgb_r_shift_24 == r*16) && (_rgb_g_shift_24 == 8) && (_rgb_b_shift_24 == b*16))
-         f24 = _blender_alpha32;
-      else if ((_rgb_r_shift_24 == b*16) && (_rgb_g_shift_24 == 8) && (_rgb_b_shift_24 == r*16))
-         f24 = _blender_alpha24_bgr;
-      else
-         f24 = _blender_alpha24;
-
-   #else
-
-      f24 = _blender_black;
-
-   #endif
-
-   #ifdef ALLEGRO_COLOR32
-      f32 = _blender_alpha32;
-   #else
-      f32 = _blender_black;
-   #endif
-
-   set_blender_mode_ex(_blender_black, _blender_black, _blender_black,
-                       f32, f15, f16, f24, 0, 0, 0, 0);
+static void stretch_line15(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_STRETCHER(unsigned short, 2, bmp_write15, *);
 }
 
+static void stretch_line16(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_STRETCHER(unsigned short, 2, bmp_write16, *);
+}
 
+static void stretch_masked_line15(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_MASKED_STRETCHER(unsigned short, 2, bmp_write15, *, MASK_COLOR_15);
+}
+
+static void stretch_masked_line16(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_MASKED_STRETCHER(unsigned short, 2, bmp_write16, *, MASK_COLOR_16);
+}
+#endif
+
+#ifdef ALLEGRO_COLOR24
+static void stretch_line24(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_STRETCHER(unsigned char, 3, bmp_write24, READ3BYTES);
+}
+
+static void stretch_masked_line24(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_MASKED_STRETCHER(unsigned char, 3, bmp_write24, READ3BYTES, MASK_COLOR_24);
+}
+#endif
 
 #ifdef ALLEGRO_COLOR32
-
-/* _blender_write_alpha:
- *  Overlays an alpha channel onto an existing 32 bit RGBA bitmap.
- */
-unsigned long _blender_write_alpha(unsigned long x, unsigned long y, unsigned long n)
-{
-   return (y & 0xFFFFFF) | (x << 24);
+static void stretch_line32(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_STRETCHER(uint32_t, 4, bmp_write32, *);
 }
 
+static void stretch_masked_line32(uintptr_t dptr, unsigned char *sptr) {
+	DECLARE_MASKED_STRETCHER(uint32_t, 4, bmp_write32, *, MASK_COLOR_32);
+}
 #endif
 
-
-
-/* set_write_alpha_blender:
- *  Sets the special RGBA editing mode.
+/*
+ * Stretch blit work-horse.
  */
-void set_write_alpha_blender(void)
-{
-   BLENDER_FUNC f32;
+static void _al_stretch_blit(BITMAP *src, BITMAP *dst,
+                             int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh,
+                             int masked) {
+	int y;            /* current dst y */
+	int yc;           /* y counter */
+	int sxofs, dxofs; /* start offsets */
+	int syinc;        /* amount to increment src y each time */
+	int ycdec;        /* amount to deccrement counter by, increase sy when this reaches 0 */
+	int ycinc;        /* amount to increment counter by when it reaches 0 */
+	int size = 0;     /* pixel size */
+	int dxbeg, dxend; /* clipping information */
+	int dybeg, dyend;
+	int i;
 
-   #ifdef ALLEGRO_COLOR32
-      f32 = _blender_write_alpha;
-   #else
-      f32 = _blender_black;
-   #endif
+	void (*stretch_line)(uintptr_t, unsigned char *) = 0;
 
-   set_blender_mode_ex(_blender_black, _blender_black, _blender_black,
-                       f32,
-                       _blender_black, _blender_black, _blender_black,
-                       0, 0, 0, 0);
+	ASSERT(src);
+	ASSERT(dst);
+
+	if ((sw <= 0) || (sh <= 0) || (dw <= 0) || (dh <= 0))
+		return;
+
+	/* Find out which stretcher should be used */
+	if (masked) {
+		switch (bitmap_color_depth(dst)) {
+#ifdef ALLEGRO_COLOR8
+		case 8:
+			stretch_line = stretch_masked_line8;
+			size = 1;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR16
+		case 15:
+			stretch_line = stretch_masked_line15;
+			size = 2;
+			break;
+		case 16:
+			stretch_line = stretch_masked_line16;
+			size = 2;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR24
+		case 24:
+			stretch_line = stretch_masked_line24;
+			size = 3;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR32
+		case 32:
+			stretch_line = stretch_masked_line32;
+			size = 4;
+			break;
+#endif
+		}
+	} else {
+		switch (bitmap_color_depth(dst)) {
+#ifdef ALLEGRO_COLOR8
+		case 8:
+			stretch_line = stretch_line8;
+			size = 1;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR16
+		case 15:
+			stretch_line = stretch_line15;
+			size = 2;
+			break;
+		case 16:
+			stretch_line = stretch_line16;
+			size = 2;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR24
+		case 24:
+			stretch_line = stretch_line24;
+			size = 3;
+			break;
+#endif
+#ifdef ALLEGRO_COLOR32
+		case 32:
+			stretch_line = stretch_line32;
+			size = 4;
+			break;
+#endif
+		}
+	}
+
+	ASSERT(stretch_line);
+
+	if (dst->clip) {
+		dybeg = ((dy > dst->ct) ? dy : dst->ct);
+		dyend = (((dy + dh) < dst->cb) ? (dy + dh) : dst->cb);
+		if (dybeg >= dyend)
+			return;
+
+		dxbeg = ((dx > dst->cl) ? dx : dst->cl);
+		dxend = (((dx + dw) < dst->cr) ? (dx + dw) : dst->cr);
+		if (dxbeg >= dxend)
+			return;
+	} else {
+		dxbeg = dx;
+		dxend = dx + dw;
+		dybeg = dy;
+		dyend = dy + dh;
+	}
+
+	syinc = sh / dh;
+	ycdec = sh - (syinc * dh);
+	ycinc = dh - ycdec;
+	yc = ycinc;
+	sxofs = sx * size;
+	dxofs = dx * size;
+
+	_al_stretch.sxinc = sw / dw * size;
+	_al_stretch.xcdec = sw - ((sw / dw) * dw);
+	_al_stretch.xcinc = dw - _al_stretch.xcdec;
+	_al_stretch.linesize = (dxend - dxbeg) * size;
+
+	/* get start state (clip) */
+	_al_stretch.xcstart = _al_stretch.xcinc;
+	for (i = 0; i < dxbeg - dx; i++, sxofs += _al_stretch.sxinc) {
+		if (_al_stretch.xcstart <= 0) {
+			_al_stretch.xcstart += _al_stretch.xcinc;
+			sxofs += size;
+		} else
+			_al_stretch.xcstart -= _al_stretch.xcdec;
+	}
+
+	dxofs += i * size;
+
+	/* skip clipped lines */
+	for (y = dy; y < dybeg; y++, sy += syinc) {
+		if (yc <= 0) {
+			sy++;
+			yc += ycinc;
+		} else
+			yc -= ycdec;
+	}
+
+	/* Stretch it */
+
+	for (; y < dyend; y++, sy += syinc) {
+		(*stretch_line)(bmp_write_line(dst, y) + dxofs, src->line[sy] + sxofs);
+		if (yc <= 0) {
+			sy++;
+			yc += ycinc;
+		} else
+			yc -= ycdec;
+	}
 }
 
+/* stretch_blit:
+ *  Opaque bitmap scaling function.
+ */
+void stretch_blit(BITMAP *src, BITMAP *dst, int sx, int sy, int sw, int sh,
+                  int dx, int dy, int dw, int dh) {
+	ASSERT(src);
+	ASSERT(dst);
+
+	_al_stretch_blit(src, dst, sx, sy, sw, sh, dx, dy, dw, dh, 0);
+}
+
+/* masked_stretch_blit:
+ *  Masked bitmap scaling function.
+ */
+void masked_stretch_blit(BITMAP *src, BITMAP *dst, int sx, int sy, int sw, int sh,
+                         int dx, int dy, int dw, int dh) {
+	ASSERT(src);
+	ASSERT(dst);
+
+	_al_stretch_blit(src, dst, sx, sy, sw, sh, dx, dy, dw, dh, 1);
+}
+
+/* stretch_sprite:
+ *  Masked version of stretch_blit().
+ */
+void stretch_sprite(BITMAP *dst, BITMAP *src, int x, int y, int w, int h) {
+	ASSERT(src);
+	ASSERT(dst);
+
+	_al_stretch_blit(src, dst, 0, 0, src->w, src->h, x, y, w, h, 1);
+}
 
 /* ======================================================================== */
 /* RLE sprite creation/destruction — ported from Allegro 4 rle.c            */
@@ -13508,6 +14479,7 @@ RLE_SPRITE *get_rle_sprite(BITMAP *bitmap)
 
    #define RLE_WRITE8(x) {                                                    \
       _grow_scratch_mem(c+1);                                                 \
+      if (_scratch_mem_size < c+1) goto rle_fail;                                       \
       p = (signed char *)_scratch_mem;                                        \
       p[c] = x;                                                               \
       c++;                                                                    \
@@ -13515,6 +14487,7 @@ RLE_SPRITE *get_rle_sprite(BITMAP *bitmap)
 
    #define RLE_WRITE16(x) {                                                   \
       _grow_scratch_mem((c+1)*sizeof(int16_t));                               \
+      if (_scratch_mem_size < (int)((c+1)*sizeof(int16_t))) goto rle_fail;                                       \
       p = (int16_t *)_scratch_mem;                                            \
       p[c] = x;                                                               \
       c++;                                                                    \
@@ -13522,6 +14495,7 @@ RLE_SPRITE *get_rle_sprite(BITMAP *bitmap)
 
    #define RLE_WRITE32(x) {                                                   \
       _grow_scratch_mem((c+1)*sizeof(int32_t));                               \
+      if (_scratch_mem_size < (int)((c+1)*sizeof(int32_t))) goto rle_fail;                                       \
       p = (int32_t *)_scratch_mem;                                            \
       p[c] = x;                                                               \
       c++;                                                                    \
@@ -13608,6 +14582,9 @@ RLE_SPRITE *get_rle_sprite(BITMAP *bitmap)
    #undef DO_RLE
 
    return s;
+
+rle_fail:
+   return NULL;
 }
 
 
@@ -13625,212 +14602,216 @@ void destroy_rle_sprite(RLE_SPRITE *sprite)
 /* Bitmap font loading — ported from Allegro 4 fontbmp.c                    */
 /* ======================================================================== */
 
-/* state information for the bitmap font importer */
-static int _font_import_x = 0;
-static int _font_import_y = 0;
-
 /* _font_find_character:
  *  Splits bitmaps into sub-sprites, using regions bounded by separator color.
  *  Separator is: top-left pixel color (if alpha), color 255 (8-bit),
  *  or yellow makecol(255,255,0) (truecolor).
  */
-static void _font_find_character(BITMAP *bmp, int *x, int *y, int *w, int *h)
-{
-   int c;
+static void _font_find_character(BITMAP *bmp, int *x, int *y, int *w, int *h) {
+	int c;
 
-   if (_bitmap_has_alpha(bmp)) {
-      c = getpixel(bmp, 0, 0);
-   }
-   else if (bitmap_color_depth(bmp) == 8) {
-      c = 255;
-   }
-   else {
-      c = makecol_depth(bitmap_color_depth(bmp), 255, 255, 0);
-   }
+	if (_bitmap_has_alpha(bmp))
+		c = getpixel(bmp, 0, 0);
+	else if (bitmap_color_depth(bmp) == 8)
+		c = 255;
+	else
+		c = makecol_depth(bitmap_color_depth(bmp), 255, 255, 0);
 
-   /* look for top left corner of character */
-   while ((getpixel(bmp, *x, *y) != c) ||
-          (getpixel(bmp, *x+1, *y) != c) ||
-          (getpixel(bmp, *x, *y+1) != c) ||
-          (getpixel(bmp, *x+1, *y+1) == c)) {
-      (*x)++;
-      if (*x >= bmp->w) {
-         *x = 0;
-         (*y)++;
-         if (*y >= bmp->h) {
-            *w = 0;
-            *h = 0;
-            return;
-         }
-      }
-   }
+	/* look for top left corner of character */
+	while ((getpixel(bmp, *x, *y) != c) || (getpixel(bmp, *x + 1, *y) != c) || (getpixel(bmp, *x, *y + 1) != c) ||
+	       (getpixel(bmp, *x + 1, *y + 1) == c)) {
+		(*x)++;
+		if (*x >= bmp->w) {
+			*x = 0;
+			(*y)++;
+			if (*y >= bmp->h) {
+				*w = 0;
+				*h = 0;
+				return;
+			}
+		}
+	}
 
-   /* look for right edge of character */
-   *w = 0;
-   while ((getpixel(bmp, *x+*w+1, *y) == c) &&
-          (getpixel(bmp, *x+*w+1, *y+1) != c) &&
-          (*x+*w+1 <= bmp->w))
-      (*w)++;
+	/* look for right edge of character */
+	*w = 0;
+	while ((getpixel(bmp, *x + *w + 1, *y) == c) && (getpixel(bmp, *x + *w + 1, *y + 1) != c) &&
+	       (*x + *w + 1 <= bmp->w))
+		(*w)++;
 
-   /* look for bottom edge of character */
-   *h = 0;
-   while ((getpixel(bmp, *x, *y+*h+1) == c) &&
-          (getpixel(bmp, *x+1, *y+*h+1) != c) &&
-          (*y+*h+1 <= bmp->h))
-      (*h)++;
-}
-
-/* _font_import_mono:
- *  Helper: import monochrome glyph bitmaps.
- */
-static int _font_import_mono(BITMAP *import_bmp, FONT_GLYPH** gl, int num)
-{
-   int w = 1, h = 1, i;
-
-   for(i = 0; i < num; i++) {
-      if(w > 0 && h > 0) _font_find_character(import_bmp, &_font_import_x, &_font_import_y, &w, &h);
-      if(w <= 0 || h <= 0) {
-         int j;
-         gl[i] = _AL_MALLOC(sizeof(FONT_GLYPH) + 8);
-         gl[i]->w = 8;
-         gl[i]->h = 8;
-         for(j = 0; j < 8; j++) gl[i]->dat[j] = 0;
-      }
-      else {
-         int sx = ((w + 7) / 8), j, k;
-         gl[i] = _AL_MALLOC(sizeof(FONT_GLYPH) + sx * h);
-         gl[i]->w = w;
-         gl[i]->h = h;
-         for(j = 0; j < sx * h; j++) gl[i]->dat[j] = 0;
-         for(j = 0; j < h; j++) {
-            for(k = 0; k < w; k++) {
-               if(getpixel(import_bmp, _font_import_x + k + 1, _font_import_y + j + 1))
-                  gl[i]->dat[(j * sx) + (k / 8)] |= 0x80 >> (k & 7);
-            }
-         }
-         _font_import_x += w;
-      }
-   }
-   return 0;
-}
-
-/* _font_import_color:
- *  Helper: import color glyph bitmaps.
- */
-static int _font_import_color(BITMAP *import_bmp, BITMAP** bits, int num)
-{
-   int w = 1, h = 1, i;
-
-   for(i = 0; i < num; i++) {
-      if(w > 0 && h > 0) _font_find_character(import_bmp, &_font_import_x, &_font_import_y, &w, &h);
-      if(w <= 0 || h <= 0) {
-         bits[i] = create_bitmap_ex(bitmap_color_depth(import_bmp), 8, 8);
-         if(!bits[i]) return -1;
-         clear_to_color(bits[i], 255);
-      }
-      else {
-         bits[i] = create_bitmap_ex(bitmap_color_depth(import_bmp), w, h);
-         if(!bits[i]) return -1;
-         blit(import_bmp, bits[i], _font_import_x + 1, _font_import_y + 1, 0, 0, w, h);
-         _font_import_x += w;
-      }
-   }
-   return 0;
+	/* look for bottom edge of character */
+	*h = 0;
+	while ((getpixel(bmp, *x, *y + *h + 1) == c) && (getpixel(bmp, *x + 1, *y + *h + 1) != c) &&
+	       (*y + *h + 1 <= bmp->h))
+		(*h)++;
 }
 
 /* _font_bitmap_ismono:
- *  Helper: check if bitmap font uses only 2 colors (mono).
+ *  True if the bitmap font uses only one colour besides 0 and the separator.
  */
-static int _font_bitmap_ismono(BITMAP *bmp)
-{
-   int x, y, col = -1, pixel;
+static int _font_bitmap_ismono(BITMAP *bmp) {
+	int col = -1;
 
-   for(y = 0; y < bmp->h; y++) {
-      for(x = 0; x < bmp->w; x++) {
-         pixel = getpixel(bmp, x, y);
-         if(pixel == 0 || pixel == 255) continue;
-         if(col > 0 && pixel != col) return 0;
-         col = pixel;
-      }
-   }
-   return 1;
+	for (int y = 0; y < bmp->h; y++) {
+		for (int x = 0; x < bmp->w; x++) {
+			int pixel = getpixel(bmp, x, y);
+			if (pixel == 0 || pixel == 255)
+				continue;
+			if (col > 0 && pixel != col)
+				return 0;
+			col = pixel;
+		}
+	}
+	return 1;
 }
 
-/* _font_bitmap_count:
- *  Helper: count number of character cells in a bitmap font.
- */
-static int _font_bitmap_count(BITMAP* bmp)
-{
-   int x = 0, y = 0, w = 0, h = 0;
-   int num = 0;
+/* _font_bitmap_count: number of character cells in a bitmap font. */
+static int _font_bitmap_count(BITMAP *bmp) {
+	int x = 0, y = 0, w = 0, h = 0, num = 0;
 
-   while (1) {
-      _font_find_character(bmp, &x, &y, &w, &h);
-      if (w <= 0 || h <= 0)
-         break;
-      num++;
-      x += w;
-   }
-   return num;
+	for (;;) {
+		_font_find_character(bmp, &x, &y, &w, &h);
+		if (w <= 0 || h <= 0)
+			break;
+		num++;
+		x += w;
+	}
+	return num;
+}
+
+/* Import the next cell of a bitmap font (x, y: the scan position, kept
+ * between calls). w, h = 0 when there are no more cells. */
+static void _font_next_cell(BITMAP *bmp, int *x, int *y, int *w, int *h) {
+	if (*w > 0 && *h > 0)
+		_font_find_character(bmp, x, y, w, h);
 }
 
 /* grab_font_from_bitmap:
  *  Creates a FONT from a bitmap containing character cells separated by a
  *  marker color. For 8-bit bitmaps, the separator is color index 255.
  *  For truecolor, it's yellow (255,255,0). For alpha bitmaps, it's the
- *  top-left pixel color. Characters start at ASCII 32 (space).
+ *  top-left pixel color. Characters start at ASCII 32 (space). Cells that
+ *  are missing are filled with blank 8x8 glyphs. Returns NULL when the
+ *  bitmap has no cells or memory runs out; destroy the font with destroy_font().
  */
-FONT *grab_font_from_bitmap(BITMAP *bmp)
-{
-   int begin = ' ';
-   int end = -1;
-   FONT *f;
-   ASSERT(bmp);
+FONT *grab_font_from_bitmap(BITMAP *bmp) {
+	const int begin = ' ';
+	int end, num, x = 0, y = 0, w = 1, h = 1, mono;
+	FONT *f = NULL;
+	ASSERT(bmp);
 
-   _font_import_x = 0;
-   _font_import_y = 0;
+	num = _font_bitmap_count(bmp);
+	if (num <= 0)
+		return NULL;
+	end = begin + num;
+	mono = _font_bitmap_ismono(bmp);
 
-   f = _AL_MALLOC(sizeof *f);
-   if (end == -1) end = _font_bitmap_count(bmp) + begin;
+	f = _AL_MALLOC(sizeof *f);
+	if (!f)
+		return NULL;
+	memset(f, 0, sizeof *f);
 
-   if (_font_bitmap_ismono(bmp)) {
-      FONT_MONO_DATA* mf = _AL_MALLOC(sizeof(FONT_MONO_DATA));
-      mf->glyphs = _AL_MALLOC(sizeof(FONT_GLYPH*) * (end - begin));
+	if (mono) {
+		FONT_MONO_DATA *mf = _AL_MALLOC(sizeof(FONT_MONO_DATA));
+		int i;
+		if (!mf) {
+			_AL_FREE(f);
+			return NULL;
+		}
+		mf->glyphs = _AL_MALLOC(sizeof(FONT_GLYPH *) * (size_t)num);
+		if (!mf->glyphs) {
+			_AL_FREE(mf);
+			_AL_FREE(f);
+			return NULL;
+		}
+		for (i = 0; i < num; i++) {
+			int sx;
+			FONT_GLYPH *g;
+			_font_next_cell(bmp, &x, &y, &w, &h);
+			if (w <= 0 || h <= 0) { /* out of cells: a blank 8x8 */
+				w = 8;
+				h = 8;
+				sx = 1;
+				g = _AL_MALLOC(sizeof(FONT_GLYPH) + 8);
+				if (g) {
+					g->w = 8;
+					g->h = 8;
+					memset(g->dat, 0, 8);
+				}
+				w = 0; /* no more cells */
+			} else {
+				sx = (w + 7) / 8;
+				g = _AL_MALLOC(sizeof(FONT_GLYPH) + (size_t)(sx * h));
+				if (g) {
+					g->w = (short)w;
+					g->h = (short)h;
+					memset(g->dat, 0, (size_t)(sx * h));
+					for (int j = 0; j < h; j++)
+						for (int k = 0; k < w; k++)
+							if (getpixel(bmp, x + k + 1, y + j + 1))
+								g->dat[(j * sx) + (k / 8)] |= (unsigned char)(0x80 >> (k & 7));
+				}
+				x += w;
+			}
+			if (!g) { /* out of memory: undo */
+				while (i-- > 0)
+					_AL_FREE(mf->glyphs[i]);
+				_AL_FREE(mf->glyphs);
+				_AL_FREE(mf);
+				_AL_FREE(f);
+				return NULL;
+			}
+			mf->glyphs[i] = g;
+		}
+		f->data = mf;
+		f->vtable = font_vtable_mono;
+		f->height = mf->glyphs[0]->h;
+		mf->begin = begin;
+		mf->end = end;
+		mf->next = NULL;
+	} else {
+		FONT_COLOR_DATA *cf = _AL_MALLOC(sizeof(FONT_COLOR_DATA));
+		int i;
+		if (!cf) {
+			_AL_FREE(f);
+			return NULL;
+		}
+		cf->bitmaps = _AL_MALLOC(sizeof(BITMAP *) * (size_t)num);
+		if (!cf->bitmaps) {
+			_AL_FREE(cf);
+			_AL_FREE(f);
+			return NULL;
+		}
+		for (i = 0; i < num; i++) {
+			BITMAP *g;
+			_font_next_cell(bmp, &x, &y, &w, &h);
+			if (w <= 0 || h <= 0) {
+				g = create_bitmap_ex(bitmap_color_depth(bmp), 8, 8);
+				if (g)
+					clear_to_color(g, 255);
+				w = 0;
+			} else {
+				g = create_bitmap_ex(bitmap_color_depth(bmp), w, h);
+				if (g)
+					blit(bmp, g, x + 1, y + 1, 0, 0, w, h);
+				x += w;
+			}
+			if (!g) {
+				while (i-- > 0)
+					destroy_bitmap(cf->bitmaps[i]);
+				_AL_FREE(cf->bitmaps);
+				_AL_FREE(cf);
+				_AL_FREE(f);
+				return NULL;
+			}
+			cf->bitmaps[i] = g;
+		}
+		f->data = cf;
+		f->vtable = font_vtable_color;
+		f->height = cf->bitmaps[0]->h;
+		cf->begin = begin;
+		cf->end = end;
+		cf->next = NULL;
+	}
 
-      if (_font_import_mono(bmp, mf->glyphs, end - begin)) {
-         _AL_FREE(mf->glyphs);
-         _AL_FREE(mf);
-         _AL_FREE(f);
-         f = NULL;
-      }
-      else {
-         f->data = mf;
-         f->vtable = font_vtable_mono;
-         f->height = mf->glyphs[0]->h;
-         mf->begin = begin;
-         mf->end = end;
-         mf->next = NULL;
-      }
-   }
-   else {
-      FONT_COLOR_DATA* cf = _AL_MALLOC(sizeof(FONT_COLOR_DATA));
-      cf->bitmaps = _AL_MALLOC(sizeof(BITMAP*) * (end - begin));
-
-      if (_font_import_color(bmp, cf->bitmaps, end - begin)) {
-         _AL_FREE(cf->bitmaps);
-         _AL_FREE(cf);
-         _AL_FREE(f);
-         f = 0;
-      }
-      else {
-         f->data = cf;
-         f->vtable = font_vtable_color;
-         f->height = cf->bitmaps[0]->h;
-         cf->begin = begin;
-         cf->end = end;
-         cf->next = 0;
-      }
-   }
-
-   return f;
+	return f;
 }

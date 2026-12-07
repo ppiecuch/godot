@@ -1,0 +1,790 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GdAlBitmapGfx" inherits="Reference" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An Allegro 4 software-rendered bitmap (al_gfx).
+	</brief_description>
+	<description>
+		A memory bitmap with Allegro 4.4's software drawing: primitives, text, blits, sprites (masked, flipped, rotated, stretched, translucent, lit, per-pixel alpha), RLE sprites and 3D polygons with a z-buffer. Create one with [method AlBitmapGfx.create_bitmap], [method AlBitmapGfx.from_image] or [method AlBitmapGfx.load_tga]; show it with [AlBitmapGfxNode] or [method get_image].
+		Colors are converted with the bitmap's own color depth. Components are clamped to [code]0..1[/code]. A 32-bit bitmap ignores [code]Color.a[/code] and exports opaque pixels unless [member keep_alpha] is set.
+		The drawing mode, pattern, blender and z-buffer belong to the bitmap: they apply to its own calls only and never change other bitmaps.
+		[codeblock]
+		var bmp = AlBitmapGfx.create_bitmap(320, 240)
+		bmp.clear(Color.black)
+		bmp.circlefill(160, 120, 50, Color.yellow)
+		bmp.text("Hello", 8, 8, Color.white)
+		var tex = ImageTexture.new()
+		tex.create_from_image(bmp.get_image(), 0)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="arc">
+			<return type="void" />
+			<argument index="0" name="center" type="Vector2" />
+			<argument index="1" name="ang1_deg" type="float" />
+			<argument index="2" name="ang2_deg" type="float" />
+			<argument index="3" name="radius" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws a circular arc around [code]center[/code] from [code]ang1_deg[/code] to [code]ang2_deg[/code] (degrees, counter-clockwise from 3 o'clock; fractions are kept).
+			</description>
+		</method>
+		<method name="bezigon">
+			<return type="void" />
+			<argument index="0" name="nodes" type="PoolVector2Array" />
+			<argument index="1" name="color" type="Color" />
+			<argument index="2" name="curviness" type="Variant" default="0.25" />
+			<argument index="3" name="quality" type="int" default="16" />
+			<description>
+				Fills a bezigon: a closed shape through [code]nodes[/code] (at least 2) whose edges are cubic Bezier curves. The tangent at a node is parallel to the line from its previous to its next node.
+				[code]curviness[/code] is a number for every node, or a [PoolRealArray] with one value per node: 0 makes a sharp corner (all 0 gives the plain polygon), 0.25 is round, larger values bulge. [code]quality[/code] is the number of vertices per edge (1..256). Uses the current drawing mode.
+				[codeblock]
+				gfx.bezigon(PoolVector2Array([Vector2(20, 20), Vector2(60, 20), Vector2(60, 60), Vector2(20, 60)]), Color.orange)
+				[/codeblock]
+			</description>
+		</method>
+		<method name="bezigon_outline">
+			<return type="void" />
+			<argument index="0" name="nodes" type="PoolVector2Array" />
+			<argument index="1" name="color" type="Color" />
+			<argument index="2" name="curviness" type="Variant" default="0.25" />
+			<argument index="3" name="quality" type="int" default="16" />
+			<description>
+				Draws the outline of the bezigon [method bezigon] fills. In XOR and translucent modes every pixel is drawn once.
+			</description>
+		</method>
+		<method name="blit_from">
+			<return type="void" />
+			<argument index="0" name="source" type="GdAlBitmapGfx" />
+			<argument index="1" name="src_rect" type="Rect2" />
+			<argument index="2" name="dest_pos" type="Vector2" />
+			<description>
+				Copies [code]src_rect[/code] of [code]source[/code] to [code]dest_pos[/code]. Converts between color depths.
+			</description>
+		</method>
+		<method name="circle">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="radius" type="int" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a circle outline.
+			</description>
+		</method>
+		<method name="circlefill">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="radius" type="int" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a filled circle.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<argument index="0" name="color" type="Color" />
+			<description>
+				Fills the whole bitmap (ignores the clip rectangle and drawing mode).
+			</description>
+		</method>
+		<method name="clear_zbuffer">
+			<return type="void" />
+			<argument index="0" name="z" type="float" default="0.0" />
+			<description>
+				Fills the z-buffer with [code]z[/code] (Allegro stores 1/z: 0 is infinitely far).
+			</description>
+		</method>
+		<method name="create_sub_bitmap">
+			<return type="GdAlBitmapGfx" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="w" type="int" />
+			<argument index="3" name="h" type="int" />
+			<description>
+				Returns a bitmap sharing a rectangle of this one's pixels. It keeps this bitmap alive. The rectangle must lie inside the bitmap.
+			</description>
+		</method>
+		<method name="create_zbuffer">
+			<return type="void" />
+			<description>
+				Creates (or recreates) this bitmap's z-buffer, cleared and enabled. The 3D methods use it while it is enabled.
+			</description>
+		</method>
+		<method name="destroy_zbuffer">
+			<return type="void" />
+			<description>
+				Frees the z-buffer.
+			</description>
+		</method>
+		<method name="disable_zbuffer">
+			<return type="void" />
+			<description>
+				Stops depth testing; the z-buffer is kept.
+			</description>
+		</method>
+		<method name="draw_alpha_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Draws a 32-bit sprite with per-pixel alpha (for example one made by [method AlBitmapGfx.from_image]). On a [member keep_alpha] target the alpha is composited too.
+			</description>
+		</method>
+		<method name="draw_lit_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<argument index="3" name="level" type="int" />
+			<argument index="4" name="tint" type="Color" default="Color( -1, -1, -1, -1 )" />
+			<description>
+				Draws a sprite tinted towards [code]tint[/code] by [code]level[/code] (0 = unchanged, 255 = fully tinted). Without a tint the blender color of [method set_trans_blender] is used.
+			</description>
+		</method>
+		<method name="draw_rle_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlRleSprite" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Draws an RLE sprite (mask color skipped). The depths must match.
+			</description>
+		</method>
+		<method name="draw_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Draws a sprite at [code]x[/code], [code]y[/code], skipping mask-colored pixels (magenta in truecolor, 0 in 8-bit). The depths must match, or the sprite is 8-bit.
+			</description>
+		</method>
+		<method name="draw_sprite_h_flip">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Like [method draw_sprite], mirrored horizontally.
+			</description>
+		</method>
+		<method name="draw_sprite_v_flip">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Like [method draw_sprite], mirrored vertically.
+			</description>
+		</method>
+		<method name="draw_sprite_vh_flip">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Like [method draw_sprite], mirrored both ways.
+			</description>
+		</method>
+		<method name="draw_trans_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<description>
+				Draws a sprite through this bitmap's blender ([method set_blender]). A 32-bit sprite with [constant BLEND_ALPHA] blends per pixel on any truecolor target.
+			</description>
+		</method>
+		<method name="ellipse">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="rx" type="int" />
+			<argument index="3" name="ry" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws an ellipse outline.
+			</description>
+		</method>
+		<method name="ellipsefill">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="rx" type="int" />
+			<argument index="3" name="ry" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws a filled ellipse.
+			</description>
+		</method>
+		<method name="enable_zbuffer">
+			<return type="void" />
+			<description>
+				Turns depth testing back on after [method disable_zbuffer].
+			</description>
+		</method>
+		<method name="floodfill">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="color" type="Color" />
+			<description>
+				Fills the area of the color at [code]x[/code], [code]y[/code].
+			</description>
+		</method>
+		<method name="get_blender" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the [enum BlendMode] set with [method set_blender].
+			</description>
+		</method>
+		<method name="get_clip_rect" qualifiers="const">
+			<return type="Rect2" />
+			<description>
+				Returns the clip rectangle as position and size.
+			</description>
+		</method>
+		<method name="get_drawing_mode" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the [enum DrawMode].
+			</description>
+		</method>
+		<method name="get_font" qualifiers="const">
+			<return type="GdAlFont" />
+			<description>
+				Returns the font set with [method set_font] (null = built-in 8x8).
+			</description>
+		</method>
+		<method name="get_image" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns an RGBA8 [Image] copy. Alpha is 255 unless [member keep_alpha] is set; 8-bit bitmaps use the current palette.
+			</description>
+		</method>
+		<method name="get_rle_sprite" qualifiers="const">
+			<return type="GdAlRleSprite" />
+			<description>
+				Returns an RLE-compressed copy of this bitmap.
+			</description>
+		</method>
+		<method name="get_text_height" qualifiers="const">
+			<return type="int" />
+			<description>
+				Height of the current font.
+			</description>
+		</method>
+		<method name="get_text_length" qualifiers="const">
+			<return type="int" />
+			<argument index="0" name="str" type="String" />
+			<description>
+				Width of [code]str[/code] in the current font (UTF-8).
+			</description>
+		</method>
+		<method name="getpixel" qualifiers="const">
+			<return type="Color" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<description>
+				Returns the color at [code]x[/code], [code]y[/code], or transparent black outside the bitmap.
+			</description>
+		</method>
+		<method name="has_zbuffer" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the bitmap has a z-buffer.
+			</description>
+		</method>
+		<method name="hline">
+			<return type="void" />
+			<argument index="0" name="x1" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="x2" type="int" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a horizontal line.
+			</description>
+		</method>
+		<method name="is_sub_bitmap" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for bitmaps made by [method create_sub_bitmap].
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the object wraps a bitmap.
+			</description>
+		</method>
+		<method name="is_zbuffer_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the 3D methods test depth.
+			</description>
+		</method>
+		<method name="line">
+			<return type="void" />
+			<argument index="0" name="x1" type="int" />
+			<argument index="1" name="y1" type="int" />
+			<argument index="2" name="x2" type="int" />
+			<argument index="3" name="y2" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws a line.
+			</description>
+		</method>
+		<method name="masked_blit_from">
+			<return type="void" />
+			<argument index="0" name="source" type="GdAlBitmapGfx" />
+			<argument index="1" name="src_rect" type="Rect2" />
+			<argument index="2" name="dest_pos" type="Vector2" />
+			<description>
+				Like [method blit_from], skipping mask-colored pixels. The depths must match.
+			</description>
+		</method>
+		<method name="masked_stretch_blit_from">
+			<return type="void" />
+			<argument index="0" name="source" type="GdAlBitmapGfx" />
+			<argument index="1" name="src_rect" type="Rect2" />
+			<argument index="2" name="dest_rect" type="Rect2" />
+			<description>
+				Like [method stretch_blit_from], skipping mask-colored pixels.
+			</description>
+		</method>
+		<method name="pivot_scaled_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="pivot" type="Vector2" />
+			<argument index="3" name="angle_deg" type="float" />
+			<argument index="4" name="scale" type="float" />
+			<description>
+				Rotates and scales a sprite around [code]pivot[/code] (a point of the sprite) placed at [code]pos[/code]. Angles in degrees, clockwise.
+			</description>
+		</method>
+		<method name="pivot_scaled_sprite_v_flip">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="pivot" type="Vector2" />
+			<argument index="3" name="angle_deg" type="float" />
+			<argument index="4" name="scale" type="float" />
+			<description>
+				Like [method pivot_scaled_sprite], flipped vertically.
+			</description>
+		</method>
+		<method name="pivot_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="pivot" type="Vector2" />
+			<argument index="3" name="angle_deg" type="float" />
+			<description>
+				Rotates a sprite around [code]pivot[/code] (a point of the sprite) placed at [code]pos[/code].
+			</description>
+		</method>
+		<method name="pivot_sprite_v_flip">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="pivot" type="Vector2" />
+			<argument index="3" name="angle_deg" type="float" />
+			<description>
+				Like [method pivot_sprite], flipped vertically.
+			</description>
+		</method>
+		<method name="polygon">
+			<return type="void" />
+			<argument index="0" name="vertices" type="PoolVector2Array" />
+			<argument index="1" name="color" type="Color" />
+			<description>
+				Draws a filled polygon.
+			</description>
+		</method>
+		<method name="putpixel">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y" type="int" />
+			<argument index="2" name="color" type="Color" />
+			<description>
+				Sets one pixel (honours the drawing mode and clip rectangle).
+			</description>
+		</method>
+		<method name="quad3d_flat">
+			<return type="void" />
+			<argument index="0" name="vertices" type="PoolVector3Array" />
+			<argument index="1" name="color" type="Color" />
+			<description>
+				Draws a flat-shaded 3D quad (4 screen-space vertices; z for the z-buffer).
+			</description>
+		</method>
+		<method name="quad3d_gouraud">
+			<return type="void" />
+			<argument index="0" name="vertices" type="PoolVector3Array" />
+			<argument index="1" name="colors" type="PoolColorArray" />
+			<description>
+				Draws a Gouraud-shaded 3D quad (4 vertices, 4 colors).
+			</description>
+		</method>
+		<method name="rect">
+			<return type="void" />
+			<argument index="0" name="x1" type="int" />
+			<argument index="1" name="y1" type="int" />
+			<argument index="2" name="x2" type="int" />
+			<argument index="3" name="y2" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws a rectangle outline (inclusive corners).
+			</description>
+		</method>
+		<method name="rectfill">
+			<return type="void" />
+			<argument index="0" name="x1" type="int" />
+			<argument index="1" name="y1" type="int" />
+			<argument index="2" name="x2" type="int" />
+			<argument index="3" name="y2" type="int" />
+			<argument index="4" name="color" type="Color" />
+			<description>
+				Draws a filled rectangle (inclusive corners).
+			</description>
+		</method>
+		<method name="render_demo">
+			<return type="void" />
+			<description>
+				Draws the al_gfx feature showcase (needs at least 800x600).
+			</description>
+		</method>
+		<method name="rotate_scaled_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="angle_deg" type="float" />
+			<argument index="3" name="scale" type="float" />
+			<description>
+				Rotates and scales a sprite; [code]pos[/code] is its top-left corner before rotation.
+			</description>
+		</method>
+		<method name="rotate_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="pos" type="Vector2" />
+			<argument index="2" name="angle_deg" type="float" />
+			<description>
+				Rotates a sprite (degrees, clockwise) around its centre; [code]pos[/code] is its top-left corner before rotation.
+			</description>
+		</method>
+		<method name="set_add_blender">
+			<return type="void" />
+			<argument index="0" name="r" type="int" />
+			<argument index="1" name="g" type="int" />
+			<argument index="2" name="b" type="int" />
+			<argument index="3" name="a" type="int" />
+			<description>
+				Shortcut for [code]set_blender(BLEND_ADD, r, g, b, a)[/code].
+			</description>
+		</method>
+		<method name="set_alpha_blender">
+			<return type="void" />
+			<description>
+				Shortcut for [code]set_blender(BLEND_ALPHA)[/code]: per-pixel alpha of 32-bit sprites.
+			</description>
+		</method>
+		<method name="set_blender">
+			<return type="void" />
+			<argument index="0" name="mode" type="int" />
+			<argument index="1" name="r" type="int" default="0" />
+			<argument index="2" name="g" type="int" default="0" />
+			<argument index="3" name="b" type="int" default="0" />
+			<argument index="4" name="a" type="int" default="255" />
+			<description>
+				Sets the truecolor blender used by [constant MODE_TRANS], [method draw_trans_sprite] and [method draw_lit_sprite]. [code]a[/code] is the strength; [code]r[/code], [code]g[/code], [code]b[/code] the blender color.
+			</description>
+		</method>
+		<method name="set_clip_rect">
+			<return type="void" />
+			<argument index="0" name="x1" type="int" />
+			<argument index="1" name="y1" type="int" />
+			<argument index="2" name="x2" type="int" />
+			<argument index="3" name="y2" type="int" />
+			<description>
+				Restricts drawing to a rectangle (inclusive corners).
+			</description>
+		</method>
+		<method name="set_drawing_mode">
+			<return type="void" />
+			<argument index="0" name="mode" type="int" />
+			<argument index="1" name="pattern" type="GdAlBitmapGfx" default="null" />
+			<argument index="2" name="x_anchor" type="int" default="0" />
+			<argument index="3" name="y_anchor" type="int" default="0" />
+			<description>
+				Sets how primitives write pixels. The pattern modes need a [code]pattern[/code] bitmap, tiled from [code]x_anchor[/code], [code]y_anchor[/code].
+			</description>
+		</method>
+		<method name="set_font">
+			<return type="void" />
+			<argument index="0" name="font" type="GdAlFont" />
+			<description>
+				Font for the text methods (null = built-in 8x8).
+			</description>
+		</method>
+		<method name="set_trans_blender">
+			<return type="void" />
+			<argument index="0" name="r" type="int" />
+			<argument index="1" name="g" type="int" />
+			<argument index="2" name="b" type="int" />
+			<argument index="3" name="a" type="int" />
+			<description>
+				Shortcut for [code]set_blender(BLEND_TRANS, r, g, b, a)[/code].
+			</description>
+		</method>
+		<method name="set_xor_mode">
+			<return type="void" />
+			<argument index="0" name="enabled" type="bool" />
+			<description>
+				Switches between [constant MODE_XOR] and [constant MODE_SOLID].
+			</description>
+		</method>
+		<method name="solid_mode">
+			<return type="void" />
+			<description>
+				Sets [constant MODE_SOLID].
+			</description>
+		</method>
+		<method name="spline">
+			<return type="void" />
+			<argument index="0" name="points" type="PoolVector2Array" />
+			<argument index="1" name="color" type="Color" />
+			<description>
+				Draws a Bezier spline through 4 control points.
+			</description>
+		</method>
+		<method name="stretch_blit_from">
+			<return type="void" />
+			<argument index="0" name="source" type="GdAlBitmapGfx" />
+			<argument index="1" name="src_rect" type="Rect2" />
+			<argument index="2" name="dest_rect" type="Rect2" />
+			<description>
+				Copies [code]src_rect[/code] of [code]source[/code] scaled into [code]dest_rect[/code] (nearest neighbour). The depths must match.
+			</description>
+		</method>
+		<method name="stretch_sprite">
+			<return type="void" />
+			<argument index="0" name="sprite" type="GdAlBitmapGfx" />
+			<argument index="1" name="dest_rect" type="Rect2" />
+			<description>
+				Draws a sprite scaled into [code]dest_rect[/code], skipping mask-colored pixels.
+			</description>
+		</method>
+		<method name="text">
+			<return type="void" />
+			<argument index="0" name="str" type="String" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<argument index="3" name="fg" type="Color" />
+			<argument index="4" name="bg" type="Color" default="Color( -1, -1, -1, -1 )" />
+			<description>
+				Draws UTF-8 text with its top-left corner at [code]x[/code], [code]y[/code]. A [code]bg[/code] with a negative red component is transparent.
+			</description>
+		</method>
+		<method name="text_centered">
+			<return type="void" />
+			<argument index="0" name="str" type="String" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<argument index="3" name="fg" type="Color" />
+			<argument index="4" name="bg" type="Color" default="Color( -1, -1, -1, -1 )" />
+			<description>
+				Like [method text], centered on [code]x[/code].
+			</description>
+		</method>
+		<method name="text_right">
+			<return type="void" />
+			<argument index="0" name="str" type="String" />
+			<argument index="1" name="x" type="int" />
+			<argument index="2" name="y" type="int" />
+			<argument index="3" name="fg" type="Color" />
+			<argument index="4" name="bg" type="Color" default="Color( -1, -1, -1, -1 )" />
+			<description>
+				Like [method text], right-aligned to [code]x[/code].
+			</description>
+		</method>
+		<method name="triangle">
+			<return type="void" />
+			<argument index="0" name="v1" type="Vector2" />
+			<argument index="1" name="v2" type="Vector2" />
+			<argument index="2" name="v3" type="Vector2" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a filled triangle.
+			</description>
+		</method>
+		<method name="triangle3d">
+			<return type="void" />
+			<argument index="0" name="polytype" type="int" />
+			<argument index="1" name="vertices" type="PoolVector3Array" />
+			<argument index="2" name="colors" type="PoolColorArray" />
+			<argument index="3" name="texture" type="GdAlBitmapGfx" default="null" />
+			<argument index="4" name="uvs" type="PoolVector2Array" default="PoolVector2Array(  )" />
+			<description>
+				Draws a 3D triangle of any [enum PolyType]. Textured types need [code]texture[/code] (same depth) and take [code]uvs[/code] in texels. [constant POLY_GRGB] interpolates the vertex colors as RGB; lit types use each color's brightness as the light level.
+			</description>
+		</method>
+		<method name="triangle3d_flat">
+			<return type="void" />
+			<argument index="0" name="v1" type="Vector3" />
+			<argument index="1" name="v2" type="Vector3" />
+			<argument index="2" name="v3" type="Vector3" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a flat-shaded 3D triangle.
+			</description>
+		</method>
+		<method name="triangle3d_gouraud">
+			<return type="void" />
+			<argument index="0" name="vertices" type="PoolVector3Array" />
+			<argument index="1" name="colors" type="PoolColorArray" />
+			<description>
+				Draws a Gouraud-shaded 3D triangle (3 vertices, 3 colors).
+			</description>
+		</method>
+		<method name="vline">
+			<return type="void" />
+			<argument index="0" name="x" type="int" />
+			<argument index="1" name="y1" type="int" />
+			<argument index="2" name="y2" type="int" />
+			<argument index="3" name="color" type="Color" />
+			<description>
+				Draws a vertical line.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="color_depth" type="int" setter="" getter="get_color_depth" default="0">
+			8, 15, 16, 24 or 32.
+		</member>
+		<member name="height" type="int" setter="" getter="get_height" default="0">
+			Height in pixels.
+		</member>
+		<member name="keep_alpha" type="bool" setter="set_keep_alpha" getter="is_keep_alpha" default="false">
+			32-bit only. When [code]false[/code], drawn colors are opaque and [method get_image] exports alpha 255. When [code]true[/code], [code]Color.a[/code] is drawn and exported as it is (set by [method AlBitmapGfx.from_image] and by 32-bit TGAs).
+		</member>
+		<member name="width" type="int" setter="" getter="get_width" default="0">
+			Width in pixels.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_SOLID" value="0" enum="DrawMode">
+			Pixels are written as they are.
+		</constant>
+		<constant name="MODE_XOR" value="1" enum="DrawMode">
+			Pixels are XORed with the bitmap.
+		</constant>
+		<constant name="MODE_COPY_PATTERN" value="2" enum="DrawMode">
+			The pattern bitmap is copied instead of the color.
+		</constant>
+		<constant name="MODE_SOLID_PATTERN" value="3" enum="DrawMode">
+			Pattern pixels that are not the mask color get the color; the rest are zero.
+		</constant>
+		<constant name="MODE_MASKED_PATTERN" value="4" enum="DrawMode">
+			Pattern pixels that are not the mask color get the color; the rest are left.
+		</constant>
+		<constant name="MODE_TRANS" value="5" enum="DrawMode">
+			Pixels are combined through the blender ([method set_blender]).
+		</constant>
+		<constant name="BLEND_TRANS" value="0" enum="BlendMode">
+			Linear interpolation by [code]a[/code].
+		</constant>
+		<constant name="BLEND_ALPHA" value="1" enum="BlendMode">
+			Per-pixel alpha of a 32-bit sprite.
+		</constant>
+		<constant name="BLEND_WRITE_ALPHA" value="2" enum="BlendMode">
+			Writes the alpha channel of a 32-bit bitmap.
+		</constant>
+		<constant name="BLEND_ADD" value="3" enum="BlendMode">
+			Add.
+		</constant>
+		<constant name="BLEND_BURN" value="4" enum="BlendMode">
+			Burn.
+		</constant>
+		<constant name="BLEND_COLOR" value="5" enum="BlendMode">
+			Color.
+		</constant>
+		<constant name="BLEND_DIFFERENCE" value="6" enum="BlendMode">
+			Difference.
+		</constant>
+		<constant name="BLEND_DISSOLVE" value="7" enum="BlendMode">
+			Dissolve.
+		</constant>
+		<constant name="BLEND_DODGE" value="8" enum="BlendMode">
+			Dodge.
+		</constant>
+		<constant name="BLEND_HUE" value="9" enum="BlendMode">
+			Hue.
+		</constant>
+		<constant name="BLEND_INVERT" value="10" enum="BlendMode">
+			Invert.
+		</constant>
+		<constant name="BLEND_LUMINANCE" value="11" enum="BlendMode">
+			Luminance.
+		</constant>
+		<constant name="BLEND_MULTIPLY" value="12" enum="BlendMode">
+			Multiply.
+		</constant>
+		<constant name="BLEND_SATURATION" value="13" enum="BlendMode">
+			Saturation.
+		</constant>
+		<constant name="BLEND_SCREEN" value="14" enum="BlendMode">
+			Screen.
+		</constant>
+		<constant name="POLY_FLAT" value="0" enum="PolyType">
+			One color.
+		</constant>
+		<constant name="POLY_GCOL" value="1" enum="PolyType">
+			Gouraud-shaded pixel colors.
+		</constant>
+		<constant name="POLY_GRGB" value="2" enum="PolyType">
+			Gouraud-shaded RGB.
+		</constant>
+		<constant name="POLY_ATEX" value="3" enum="PolyType">
+			Affine texture.
+		</constant>
+		<constant name="POLY_PTEX" value="4" enum="PolyType">
+			Perspective-correct texture.
+		</constant>
+		<constant name="POLY_ATEX_MASK" value="5" enum="PolyType">
+			Atex Mask.
+		</constant>
+		<constant name="POLY_PTEX_MASK" value="6" enum="PolyType">
+			Ptex Mask.
+		</constant>
+		<constant name="POLY_ATEX_LIT" value="7" enum="PolyType">
+			Atex Lit.
+		</constant>
+		<constant name="POLY_PTEX_LIT" value="8" enum="PolyType">
+			Ptex Lit.
+		</constant>
+		<constant name="POLY_ATEX_MASK_LIT" value="9" enum="PolyType">
+			Atex Mask Lit.
+		</constant>
+		<constant name="POLY_PTEX_MASK_LIT" value="10" enum="PolyType">
+			Ptex Mask Lit.
+		</constant>
+		<constant name="POLY_ATEX_TRANS" value="11" enum="PolyType">
+			Atex Trans.
+		</constant>
+		<constant name="POLY_PTEX_TRANS" value="12" enum="PolyType">
+			Ptex Trans.
+		</constant>
+		<constant name="POLY_ATEX_MASK_TRANS" value="13" enum="PolyType">
+			Atex Mask Trans.
+		</constant>
+		<constant name="POLY_PTEX_MASK_TRANS" value="14" enum="PolyType">
+			Ptex Mask Trans.
+		</constant>
+	</constants>
+</class>

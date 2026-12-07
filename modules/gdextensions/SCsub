@@ -145,7 +145,7 @@ sources = Glob("*.cpp") + Glob("common/*.cpp") + Glob("core/*.cpp") + Glob("core
 
 modules = [
     # A
-    "albmpgfx",
+    "algfx",
     "anttweakbar",
     # B
     "behaviornode",
@@ -648,8 +648,58 @@ if is_enabled("epicservices"):
             except (OSError, shutil.SameFileError):
                 pass
 
-if is_enabled("albmpgfx"):
-    thirdparty_sources += ["thirdparty/al_gfx/al_gfx.c", "thirdparty/al_gfx/al_gfx_extra.c"]
+if is_enabled("algfx"):
+    # algfx: the bindings (submodules/algfx/albmp: bitmap graphics,
+    # submodules/algfx/algui: the GUI) over a vendored copy of the standalone
+    # al_gfx project in thirdparty/al_gfx (`make dist-module THEME=all`, see
+    # submodules/algfx/memo.md). Every C
+    # symbol is prefixed (algfx_* / algui_*), so `line`, `blit`, `font` ...
+    # cannot clash with other thirdparty code.
+    al_all_themes = [
+        "allegro",
+        "allegro12",
+        "mac6",
+        "mac9",
+        "retro95",
+        "retrodesktop",
+        "simpleui",
+        "atari_tos",
+        "cassette",
+        "classickit",
+    ]
+    al_no_redist = [
+        "allegro12",
+        "mac6",
+        "mac9",
+        "retrodesktop",
+        "atari_tos",
+    ]  # assets/README.md (allegro12: font origin unconfirmed)
+    al_theme = env.get("algui_theme", "all")
+    if env["tools"] or al_theme == "all":
+        al_themes = al_all_themes  # the editor offers every theme
+    elif al_theme in al_all_themes:
+        al_themes = [al_theme]
+    else:
+        print("(GDExtensions) algui_theme: unknown theme '%s' (all, %s)" % (al_theme, ", ".join(al_all_themes)))
+        sys.exit(255)
+    if not env["tools"] and [t for t in al_themes if t in al_no_redist]:
+        print(
+            "(GDExtensions) WARNING: algui themes %s embed assets that are not redistributable; "
+            "use algui_theme=<id> for a release template" % [t for t in al_themes if t in al_no_redist]
+        )
+    al_defines = ["AL_PREFIX_SYMBOLS"] + ["GUI_HAVE_" + t for t in al_themes]
+    env_algfx = env_module.Clone()
+    env_algfx.disable_warnings()
+    env_algfx.Append(CPPDEFINES=al_defines)
+    al_dir = "thirdparty/al_gfx/"
+    al_sources = [al_dir + f for f in ["al_gfx.c", "al_gui.c", "al_gui_res.c", "al_gui_theme.c", "al_gui_host.c"]]
+    al_sources += [al_dir + "al_gui_theme_%s.c" % t for t in al_themes]
+    env_algfx.add_source_files(env.modules_sources, al_sources)
+    # one module, two source folders (the generic glob only takes submodules/algfx/*.cpp)
+    sources += Glob("submodules/algfx/albmp/*.cpp") + Glob("submodules/algfx/algui/*.cpp")
+    # the C++ bindings include al_gfx.h (albmp) / al_gui_host.h (algui)
+    env_module.Append(CPPDEFINES=["AL_PREFIX_SYMBOLS"])
+    print("(GDExtensions) algui themes: %s" % " ".join(al_themes))
 
 if env["platform"] == "psvita" and is_enabled("swsurface"):
     sources += Glob("submodules/swsurface/armasm/*.S")

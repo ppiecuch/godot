@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AlGuiScript" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An al_gui resource script (DIALOGs and MENUs).
+	</brief_description>
+	<description>
+		The text of a [code].rc[/code]-style resource script, made by importing a [code].rc[/code] file (which opens as text in the Script editor, with live errors). Dialog sizes are client sizes, so one script fits every theme. See [code]thirdparty/al_gfx/al_gui_res.h[/code] for the language.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_dialog_names" qualifiers="const">
+			<return type="PoolStringArray" />
+			<description>
+				Names of the script's DIALOGs, in order.
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Empty if the script parses, else [code]"line: message"[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="source" type="String" setter="set_source" getter="get_source" default="&quot;&quot;">
+			The script text.
+		</member>
+	</members>
+	<constants>
+	</constants>
+</class>

@@ -1,0 +1,38 @@
+// mixer.rc - the mixer panel of the al_gfx project's demo11, imported as an
+// AlGuiScript (opens as text in the Script editor; saving reimports it).
+
+MENU mixer_menu
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Reset", ID_RESET
+        MENUITEM SEPARATOR
+        MENUITEM "&Quit", ID_QUIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Meters", ID_METERS, CHECKED
+    END
+END
+
+DIALOG mixer 0, 0, 400, 300
+FRAME NONE
+BEGIN
+    PANEL -1, 0, 0, 400, 300, STYLE FLAT
+    MENUBAR ID_BAR, MENU mixer_menu
+    GROUPBOX "Output", -1, 8, 32, FILL, 134
+    LTEXT "Channel", -1, 20, 56
+    POPUP ID_CHANNEL, 100, 52, 150, AUTO, VALUE 0, ITEMS { "Master", "Music", "Effects", "Voice" }
+    LTEXT "Volume", -1, 20, 90
+    SLIDER ID_VOLUME, 100, 88, 276, AUTO, MAX 100, VALUE 30
+    LTEXT "Balance", -1, 20, 116
+    SLIDER ID_BALANCE, 100, 114, 276, AUTO, MAX 100, VALUE 50
+    CHECKBOX "&Mute", ID_MUTE, 20, 142
+    CHECKBOX "&Loudness", ID_LOUD, 130, 142, AUTO, AUTO, CHECKED
+    LTEXT "Preset", -1, 8, 182
+    EDITTEXT ID_NAME, 100, 178, FILL, AUTO, "Default", LIMIT 24
+    PROGRESS ID_LEVEL, 8, 214, FILL, AUTO, MAX 100, VALUE 0
+    LTEXT "Ready", ID_STATUS, 8, 246, 380, AUTO
+    PUSHBUTTON "&Apply", ID_APPLY, -100, -8, 84, AUTO
+    DEFPUSHBUTTON "OK", ID_OK, -8, -8, 84, AUTO
+END

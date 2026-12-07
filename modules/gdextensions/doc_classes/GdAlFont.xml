@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GdAlFont" inherits="Reference" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A bitmap font for [GdAlBitmapGfx].
+	</brief_description>
+	<description>
+		A font grabbed from an image of character cells with [method AlBitmapGfx.font_from_bitmap] or [method AlBitmapGfx.load_bitmap_font]. Assign it with [method GdAlBitmapGfx.set_font].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_height" qualifiers="const">
+			<return type="int" />
+			<description>
+				Height of the font in pixels.
+			</description>
+		</method>
+		<method name="get_length" qualifiers="const">
+			<return type="int" />
+			<argument index="0" name="str" type="String" />
+			<description>
+				Width of [code]str[/code] in pixels (UTF-8).
+			</description>
+		</method>
+		<method name="is_color" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a multicolor font.
+			</description>
+		</method>
+		<method name="is_mono" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a monochrome font (drawn in the text color).
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the object holds a font.
+			</description>
+		</method>
+	</methods>
+	<constants>
+	</constants>
+</class>

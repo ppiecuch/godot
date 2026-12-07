@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AlGuiControl" inherits="Control" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A themable retro GUI dialog (al_gui) as a Control.
+	</brief_description>
+	<description>
+		Shows one DIALOG of an [AlGuiScript] (an imported [code].rc[/code] resource script), drawn by al_gui (Allegro 4's GUI, extended) in one of the compiled-in themes ([member gui_theme]). The control owns an independent GUI: its own input, clock and 32-bit target of the control's size divided by [member pixel_scale], shown with nearest filtering. Only the changed rectangle is uploaded each frame.
+		Mouse, wheel and keys are forwarded while the control has focus. Results come back as signals: [signal activated] for push buttons and menu items, [signal changed] for controls the user changed, [signal modal_result] for [method alert], [signal closed] when the dialog closes itself. Controls are addressed by their script id ([code]ID_OK[/code]...).
+		The dialog also renders in the editor (without input). Editor builds contain every theme; an export template contains the themes it was built with ([code]algui_theme=[/code] SCons option). The [code]mac6[/code], [code]mac9[/code], [code]retrodesktop[/code] and [code]atari_tos[/code] themes use assets that may not be redistributed.
+		[codeblock]
+		func _ready():
+		    $AlGuiControl.connect("activated", self, "_on_activated")
+		
+		func _on_activated(id, value):
+		    if id == "ID_APPLY":
+		        print("volume: ", $AlGuiControl.get_value("ID_VOLUME"))
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="alert">
+			<return type="bool" />
+			<argument index="0" name="tag" type="String" />
+			<argument index="1" name="message" type="String" />
+			<argument index="2" name="buttons" type="PoolStringArray" default="PoolStringArray(  )" />
+			<description>
+				Opens a message box over the dialog: up to 3 lines ([code]message[/code] split at [code]\n[/code]) and up to 3 [code]buttons[/code] (default [code]OK[/code]; [code]&amp;[/code] marks the shortcut). The answer arrives as [signal modal_result] with [code]tag[/code] and 1, 2, 3 or -1 (ESC).
+			</description>
+		</method>
+		<method name="close_dialog">
+			<return type="void" />
+			<description>
+				Closes the dialog (no [signal closed]).
+			</description>
+		</method>
+		<method name="get_control_rect" qualifiers="const">
+			<return type="Rect2" />
+			<argument index="0" name="id" type="String" />
+			<description>
+				Rectangle of a control in this control's pixels (empty if unknown).
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				The last script / dialog error ([code]"file:line: message"[/code]).
+			</description>
+		</method>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<argument index="0" name="id" type="String" />
+			<description>
+				Text of an edit field or label.
+			</description>
+		</method>
+		<method name="get_texture" qualifiers="const">
+			<return type="ImageTexture" />
+			<description>
+				The texture the dialog is drawn into.
+			</description>
+		</method>
+		<method name="get_theme_names" qualifiers="const">
+			<return type="PoolStringArray" />
+			<description>
+				Ids of the themes compiled into this build.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="int" />
+			<argument index="0" name="id" type="String" />
+			<description>
+				Value of a control: 0 / 1 for check boxes, radios, switches and toggles (2 = mixed); the position of sliders, steppers, scroll bars and progress bars; the selected index of lists, popups, tabs and trees.
+			</description>
+		</method>
+		<method name="has_control" qualifiers="const">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<description>
+				Returns [code]true[/code] if the open dialog has a control with this id.
+			</description>
+		</method>
+		<method name="open_dialog">
+			<return type="bool" />
+			<argument index="0" name="name" type="String" />
+			<description>
+				Opens another DIALOG of the script.
+			</description>
+		</method>
+		<method name="reload">
+			<return type="void" />
+			<description>
+				Parses the script again, rebinds [member images] and reopens the dialog (control values are reset).
+			</description>
+		</method>
+		<method name="set_checked">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="checked" type="bool" />
+			<description>
+				Checks or unchecks a control.
+			</description>
+		</method>
+		<method name="set_control_enabled">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="enabled" type="bool" />
+			<description>
+				Enables or disables a control.
+			</description>
+		</method>
+		<method name="set_control_visible">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="visible" type="bool" />
+			<description>
+				Shows or hides a control.
+			</description>
+		</method>
+		<method name="set_text">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="text" type="String" />
+			<description>
+				Sets the text of an edit field or label.
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="bool" />
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="value" type="int" />
+			<description>
+				Sets a control's value (see [method get_value]); no [signal changed] is emitted.
+			</description>
+		</method>
+		<method name="step">
+			<return type="void" />
+			<argument index="0" name="ms" type="float" />
+			<description>
+				Advances the GUI by [code]ms[/code] milliseconds, emits its signals and uploads its pixels. Called every frame; useful from scripts while the tree is paused.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="dialog" type="String" setter="set_dialog" getter="get_dialog" default="&quot;&quot;">
+			The DIALOG to open (empty = the script's first).
+		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="gui_script" type="AlGuiScript" setter="set_gui_script" getter="get_gui_script">
+			The resource script.
+		</member>
+		<member name="gui_theme" type="String" setter="set_gui_theme" getter="get_gui_theme" default="&quot;&quot;">
+			Theme id, one of [method get_theme_names]. There is no default theme: until one is set the control shows nothing and the editor shows a configuration warning. A theme the build lacks (e.g. a scene saved by an editor with every theme, run by a one-theme export template) is an error, and the control shows nothing. Changing it starts the dialog afresh.
+		</member>
+		<member name="images" type="Dictionary" setter="set_images" getter="get_images" default="{}">
+			Images for the script's IMAGE / ICON names: name to [Texture] or [Image].
+		</member>
+		<member name="pixel_scale" type="int" setter="set_pixel_scale" getter="get_pixel_scale" default="1">
+			Size of one GUI pixel on screen (1 to 8).
+		</member>
+		<member name="rect_clip_content" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />
+	</members>
+	<signals>
+		<signal name="activated">
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="value" type="int" />
+			<description>
+				A push button or menu item was used. [code]value[/code]: the object index or 0.
+			</description>
+		</signal>
+		<signal name="changed">
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="value" type="int" />
+			<argument index="2" name="text" type="String" />
+			<description>
+				The user changed a control with an id: its new [code]value[/code] and, for edits, [code]text[/code].
+			</description>
+		</signal>
+		<signal name="closed">
+			<argument index="0" name="id" type="String" />
+			<argument index="1" name="value" type="int" />
+			<description>
+				The dialog closed itself: [code]id[/code] of the control that closed it (empty if none), [code]value[/code] its index or -1.
+			</description>
+		</signal>
+		<signal name="modal_result">
+			<argument index="0" name="tag" type="String" />
+			<argument index="1" name="value" type="int" />
+			<description>
+				An [method alert] was answered: its [code]tag[/code], and 1, 2, 3 or -1.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+	</constants>
+</class>

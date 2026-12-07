@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GdAlRleSprite" inherits="Reference" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A run-length encoded sprite.
+	</brief_description>
+	<description>
+		A compressed, read-only copy of a bitmap made by [method GdAlBitmapGfx.get_rle_sprite]. Its mask-colored pixels are skipped by [method GdAlBitmapGfx.draw_rle_sprite], which is faster than [method GdAlBitmapGfx.draw_sprite] for sprites with large transparent areas.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_color_depth" qualifiers="const">
+			<return type="int" />
+			<description>
+				Depth of the sprite.
+			</description>
+		</method>
+		<method name="get_height" qualifiers="const">
+			<return type="int" />
+			<description>
+				Height in pixels.
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Size of the compressed data in bytes.
+			</description>
+		</method>
+		<method name="get_width" qualifiers="const">
+			<return type="int" />
+			<description>
+				Width in pixels.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the object holds a sprite.
+			</description>
+		</method>
+	</methods>
+	<constants>
+	</constants>
+</class>
