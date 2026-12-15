@@ -1298,6 +1298,9 @@ if is_enabled("keychains"):
 
 if is_enabled("vgamepaddesign"):
     sources += Glob("submodules/vgamepaddesign/*.cpp") + Glob("submodules/vgamepaddesign/res/*.c")
+    # liblfx's layer-effect core, copied and renamed to namespace vgplfx (tools/sync_lfx.sh)
+    env_module.Append(CPPPATH=["submodules/vgamepaddesign/thirdparty/vgplfx/include"])
+    sources += Glob("submodules/vgamepaddesign/thirdparty/vgplfx/src/*.cpp")
 
 if is_enabled("openclwrapper"):
     if env["tools"]:

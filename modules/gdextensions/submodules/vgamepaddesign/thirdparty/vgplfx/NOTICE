@@ -1,0 +1,27 @@
+liblfx
+======
+
+The layer-effect algorithms in src/core/ (blur, distance fields, contour LUTs, gradient
+interpolation and layout, blend modes, pattern sampling, effect maps and the composite order)
+are a C++ port of PhotoCraft's compositor:
+
+  https://github.com/storytold/photocraft  @ b582f5988616aad8587f55e1cb9c5a50e7c1c11d
+  crates/compose/src/effects, crates/compose/src/{psblend,pattern,fill_layout}.rs,
+  crates/color/src/blend.rs, crates/io/src/gradient_bake.rs, crates/compose/src/adjust_tone.rs
+
+  Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors
+  Licensed under the MIT License (third_party/LICENSE-photocraft-MIT), used here under the MIT
+  option of PhotoCraft's "MIT OR Apache-2.0" licence.
+
+The noise gradient generator (src/core/noise_gradient.cpp) is a C++ port of PhotoSplice's
+clean-room decoding of Photoshop's noise gradients:
+
+  https://github.com/eolix/PhotoSplice  @ d4223fafb4e8c3836fd8a005779816410857b0aa
+  crates/io/src/noise_gradient.rs (the reference levels in tests/test_main.cpp come from its tests)
+
+  Copyright (c) 2026 the PhotoSplice authors; PhotoSplice is a modified version of PhotoCraft
+  (Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors).
+  Licensed under the MIT License (third_party/LICENSE-photosplice-MIT), used here under the MIT
+  option of PhotoSplice's "MIT OR Apache-2.0" licence.
+
+Third-party code shipped in third_party/: see VERSIONS.txt.

@@ -881,6 +881,7 @@ void register_gdextensions_types() {
 #endif
 #ifdef GDEXT_VGAMEPADDESIGN_ENABLED
 	ClassDB::register_class<VGamePadDesign>();
+	ClassDB::register_class<VGamePadAutoHide>();
 #endif // GDEXT_VGAMEPADDESIGN_ENABLED
 
 #ifdef GDEXT_ISOTOOLS_ENABLED
@@ -1027,6 +1028,7 @@ void register_gdextensions_types() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("KomsoftGw", memnew(KomsoftGw)));
 	ClassDB::register_class<KomsoftGw>();
 	ClassDB::register_class<KomsoftGwNode>();
+	ClassDB::register_class<KomsoftGwTunnel>();
 #endif
 
 #ifdef GDEXT_EPICSERVICES_ENABLED
