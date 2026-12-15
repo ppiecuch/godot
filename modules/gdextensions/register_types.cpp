@@ -1330,9 +1330,7 @@ void unregister_gdextensions_types() {
 	gdffmpeg_init();
 #endif
 #ifdef GDEXT_IAP_ENABLED
-#if defined(OSX_ENABLED) || defined(UWP_ENABLED) || defined(IPHONE_ENABLED)
 	GdInAppStore::release_store();
-#endif
 #endif // GDEXT_IAP_ENABLED
 #ifdef GDEXT_LDRDRAW_ENABLED
 	ResourceLoader::remove_resource_format_loader(resource_loader_ldr);

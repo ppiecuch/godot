@@ -9,8 +9,30 @@ ext {
 
 apply from: "../scripts/publish-module.gradle"
 
+// In-app purchases (gdextensions/iap): the Java backend (src-iap) and the Google Play
+// Billing dependency are packaged only when the iap submodule is enabled in the native
+// build (gdext_enable_submodules) and minSdk >= iapMinSdk (Play Billing requirement).
+// The scons build writes gdextensions.gen.properties; -Pgdext_iap=true|false overrides it.
+def isGdextIapEnabled() {
+    if (project.hasProperty("gdext_iap")) {
+        return project.property("gdext_iap").toString().toBoolean()
+    }
+    def genFile = file("gdextensions.gen.properties")
+    if (!genFile.exists()) {
+        return false
+    }
+    def props = new Properties()
+    genFile.withInputStream { props.load(it) }
+    return props.getProperty("iap.enabled", "false").toBoolean()
+}
+def iapEnabled = isGdextIapEnabled() && versions.minSdk >= versions.iapMinSdk
+logger.lifecycle("gdextensions: IAP (Google Play Billing) ${iapEnabled ? 'enabled' : 'disabled'}")
+
 dependencies {
     implementation "androidx.fragment:fragment:$versions.fragmentVersion"
+    if (iapEnabled) {
+        implementation "com.android.billingclient:billing:$versions.billingVersion"
+    }
 }
 
 def pathToRootDir = "../../../../"
@@ -73,7 +95,7 @@ android {
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = ['src']
+            java.srcDirs = iapEnabled ? ['src', 'src-iap'] : ['src']
             res.srcDirs = ['res']
             aidl.srcDirs = ['aidl']
             assets.srcDirs = ['assets']

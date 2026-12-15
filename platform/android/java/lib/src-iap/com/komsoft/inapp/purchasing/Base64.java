@@ -242,7 +242,7 @@ public class Base64 {
 				destination[destOffset] = alphabet[(inBuff >>> 18)];
 				destination[destOffset + 1] = alphabet[(inBuff >>> 12) & 0x3f];
 				destination[destOffset + 2] = alphabet[(inBuff >>> 6) & 0x3f];
-				destination[destOffset + 3] = alphabet[(inBuff)&0x3f];
+				destination[destOffset + 3] = alphabet[(inBuff) & 0x3f];
 				return destination;
 			case 2:
 				destination[destOffset] = alphabet[(inBuff >>> 18)];
@@ -342,7 +342,7 @@ public class Base64 {
 			outBuff[e] = alphabet[(inBuff >>> 18)];
 			outBuff[e + 1] = alphabet[(inBuff >>> 12) & 0x3f];
 			outBuff[e + 2] = alphabet[(inBuff >>> 6) & 0x3f];
-			outBuff[e + 3] = alphabet[(inBuff)&0x3f];
+			outBuff[e + 3] = alphabet[(inBuff) & 0x3f];
 
 			lineLength += 4;
 			if (lineLength == maxLineLength) {

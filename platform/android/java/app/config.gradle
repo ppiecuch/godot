@@ -1,11 +1,13 @@
 ext.versions = [
     androidGradlePlugin: '8.6.1',
     compileSdk         : 36,
-    minSdk             : 21, // Also update 'platform/android/export/export_plugin.cpp#DEFAULT_MIN_SDK_VERSION'
+    minSdk             : 23, // Also update 'platform/android/export/export_plugin.cpp#DEFAULT_MIN_SDK_VERSION'
     targetSdk          : 36, // Also update 'platform/android/export/export_plugin.cpp#DEFAULT_TARGET_SDK_VERSION'
     buildTools         : '36.1.0',
     kotlinVersion      : '2.1.21',
     fragmentVersion    : '1.8.6',
+    billingVersion     : '9.2.1', // Google Play Billing (gdextensions/iap)
+    iapMinSdk          : 23, // Play Billing 8+ minimum; keep in sync with GD_IAP_ANDROID_MIN_SDK
     nexusPublishVersion: '1.3.0',
     javaVersion        : JavaVersion.VERSION_17,
     ndkVersion         : '29.0.14206865' // Also update 'platform/android/detect.py#get_ndk_version' when this is updated.
