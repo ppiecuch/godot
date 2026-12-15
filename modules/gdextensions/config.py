@@ -171,4 +171,9 @@ def get_doc_classes():
         "GdAlRleSprite",
         "AlGuiControl",
         "AlGuiScript",
+        "GInAppStore",
+        "GInAppProduct",
+        "GInAppTransaction",
+        "GdInAppStore",
+        "GdInAppStoreInstance",
     ]

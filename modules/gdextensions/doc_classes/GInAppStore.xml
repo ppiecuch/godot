@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GInAppStore" inherits="Reference" version="3.2">
+	<brief_description>
+		Low level access to the external app store.
+	</brief_description>
+	<description>
+		Registers products and relays the platform backend results. Usually used through [GdInAppStore], which owns a process wide instance.
+		1. Connect the signals, then call [method register_product] for every product. Each yields [signal product_registered] or [signal product_unknown]; a [signal transaction_ready] may follow for an unfinalized transaction.
+		2. Buy with [code]registered_product(id).purchase()[/code]. Store the outcome of [signal transaction_ready], then call [method GInAppTransaction.finalize].
+		[GInAppStore] does not persist purchase state - the application must (or use a server, see [KomsoftGw]).
+		The backend depends on the platform: Google Play on Android (API 23+, Play Billing 9), StoreKit on macOS/iOS, and the fake store selected by the [code]gdextensions/iap/fake_store[/code] project setting:
+		- [b]Auto[/b] (default): the fake store in debug builds on platforms without a native store (Windows, Linux, web); "not available" in release builds there.
+		- [b]Always[/b]: the fake store everywhere, also instead of Google Play / App Store.
+		- [b]Never[/b]: no fake store.
+		The fake store knows every registered product and persists its purchases in [code]user://iap_fake_store.json[/code]. Its behavior is set with [code]set_platform_property[/code]: [code]"FakeResult"[/code] ([code]approve[/code], [code]cancel[/code], [code]fail[/code], [code]pending[/code]), [code]"FakePendingDelay"[/code] (seconds), [code]"FakeSubscriptionSeconds"[/code], [code]"FakeProduct"[/code] (JSON with id, title, description, price, currency, period, unknown) and [code]"FakeReset"[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_registered_products">
+			<return type="Array" />
+			<description>
+				Returns all registered [GInAppProduct]s.
+			</description>
+		</method>
+		<method name="get_store_description">
+			<return type="String" />
+			<description>
+				Name of the backend, e.g. [code]"Google Play"[/code], [code]"AppStore (iOS)"[/code], [code]"Fake store"[/code] or [code]"Not available"[/code].
+			</description>
+		</method>
+		<method name="register_product">
+			<return type="void" />
+			<argument index="0" name="product_type" type="int" />
+			<argument index="1" name="identifier" type="String" />
+			<description>
+				Registers a product by type and identifier; both must match the store. Asynchronous, see [signal product_registered].
+			</description>
+		</method>
+		<method name="registered_product">
+			<return type="GInAppProduct" />
+			<argument index="0" name="identifier" type="String" />
+			<description>
+				Returns the registered product, or [code]null[/code].
+			</description>
+		</method>
+		<method name="restore_purchases">
+			<return type="void" />
+			<description>
+				Re-emits owned unlockables and active subscriptions as [constant GInAppTransaction.PurchaseRestored], then [signal restore_finished]. May ask for the store password - call it in reaction to user input.
+			</description>
+		</method>
+		<method name="set_platform_property">
+			<return type="void" />
+			<argument index="0" name="name" type="String" />
+			<argument index="1" name="value" type="String" />
+			<description>
+				Backend option. [code]"AndroidPublicKey"[/code]: base64 Play Console license key used to verify purchase signatures on the device. The fake store options are listed above. Unknown names are ignored.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="product_registered">
+			<argument index="0" name="product" type="GInAppProduct" />
+			<description>
+				A product passed to [code]register_product[/code] exists in the store. It is now available from [code]get_product[/code].
+			</description>
+		</signal>
+		<signal name="product_unknown">
+			<argument index="0" name="product_type" type="int" />
+			<argument index="1" name="identifier" type="String" />
+			<description>
+				A product passed to [code]register_product[/code] does not exist in the store (or the store is not available).
+			</description>
+		</signal>
+		<signal name="transaction_ready">
+			<argument index="0" name="transaction" type="GInAppTransaction" />
+			<description>
+				A purchase completed or failed, a purchase was restored by [code]restore_purchases[/code], or an unfinalized transaction from an earlier run was found. Store the outcome, then call [method GInAppTransaction.finalize] - for every status.
+			</description>
+		</signal>
+		<signal name="transaction_pending">
+			<argument index="0" name="transaction" type="GInAppTransaction" />
+			<description>
+				A purchase is waiting for an external action: a Google Play pending payment (e.g. cash) or an App Store "Ask to Buy" approval. Do not grant the product yet; a [signal transaction_ready] follows when it completes. Pending transactions are not finalized.
+			</description>
+		</signal>
+		<signal name="restore_finished">
+			<argument index="0" name="success" type="bool" />
+			<argument index="1" name="error_string" type="String" />
+			<description>
+				Emitted after [code]restore_purchases[/code] reported all restored transactions. [code]error_string[/code] describes the failure when [code]success[/code] is [code]false[/code].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+	</constants>
+</class>

@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class InAppPurchase implements PurchasesUpdatedListener {
 	public static final String TAG = "InAppPurchase";
@@ -57,6 +58,7 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 	private volatile String m_pendingPurchaseId = null;
 	private BillingClient m_billingClient;
 	private final Map<String, ProductDetails> m_productDetails = new ConcurrentHashMap<>();
+	private final Set<String> m_subscriptionIds = ConcurrentHashMap.newKeySet();
 
 	public static boolean isSupported() {
 		return Build.VERSION.SDK_INT >= MIN_SDK;
@@ -116,23 +118,51 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 
 	// Products
 
-	private static QueryProductDetailsParams productDetailsParams(List<String> ids) {
+	private static QueryProductDetailsParams productDetailsParams(List<String> ids, String productType) {
 		List<QueryProductDetailsParams.Product> products = new ArrayList<>();
 		for (String id : ids) {
 			products.add(QueryProductDetailsParams.Product.newBuilder()
 							.setProductId(id)
-							.setProductType(BillingClient.ProductType.INAPP)
+							.setProductType(productType)
 							.build());
 		}
 		return QueryProductDetailsParams.newBuilder().setProductList(products).build();
 	}
 
-	public void queryDetails(final String[] productIds) {
+	// Offer used to buy a subscription: Play only returns offers the user is eligible for,
+	// so the one with the cheapest first phase applies trials/intro prices automatically
+	// (ties keep the first, usually the base plan).
+	private static ProductDetails.SubscriptionOfferDetails subscriptionOffer(ProductDetails details) {
+		List<ProductDetails.SubscriptionOfferDetails> offers = details.getSubscriptionOfferDetails();
+		if (offers == null || offers.isEmpty()) {
+			return null;
+		}
+		ProductDetails.SubscriptionOfferDetails best = null;
+		long bestPrice = Long.MAX_VALUE;
+		for (ProductDetails.SubscriptionOfferDetails offer : offers) {
+			List<ProductDetails.PricingPhase> phases = offer.getPricingPhases().getPricingPhaseList();
+			long price = phases.isEmpty() ? Long.MAX_VALUE : phases.get(0).getPriceAmountMicros();
+			if (best == null || price < bestPrice) {
+				best = offer;
+				bestPrice = price;
+			}
+		}
+		return best;
+	}
+
+	// Recurring (last) pricing phase of the base plan of a subscription offer.
+	private static ProductDetails.PricingPhase recurringPhase(ProductDetails.SubscriptionOfferDetails offer) {
+		List<ProductDetails.PricingPhase> phases = offer.getPricingPhases().getPricingPhaseList();
+		return phases.isEmpty() ? null : phases.get(phases.size() - 1);
+	}
+
+	public void queryDetails(final String[] productIds, final boolean subscriptions) {
 		final List<String> requested = new ArrayList<>(Arrays.asList(productIds));
 		if (requested.isEmpty()) {
 			return;
 		}
-		m_billingClient.queryProductDetailsAsync(productDetailsParams(requested), (BillingResult billingResult, QueryProductDetailsResult result) -> {
+		final String productType = subscriptions ? BillingClient.ProductType.SUBS : BillingClient.ProductType.INAPP;
+		m_billingClient.queryProductDetailsAsync(productDetailsParams(requested, productType), (BillingResult billingResult, QueryProductDetailsResult result) -> {
 			final long nativePointer = m_nativePointer;
 			final Set<String> unresolved = new HashSet<>(requested);
 			final List<String> registered = new ArrayList<>();
@@ -142,18 +172,38 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 			} else if (result != null) {
 				for (ProductDetails details : result.getProductDetailsList()) {
 					final String id = details.getProductId();
-					final ProductDetails.OneTimePurchaseOfferDetails offer = details.getOneTimePurchaseOfferDetails();
 					if (!unresolved.remove(id)) {
 						continue;
 					}
-					if (offer == null) {
-						Log.e(TAG, "queryDetails: " + id + " is not a one-time product");
-						queryFailed(nativePointer, id);
-						continue;
+					String price, currency, period = "";
+					long micros;
+					if (subscriptions) {
+						final ProductDetails.SubscriptionOfferDetails offer = subscriptionOffer(details);
+						final ProductDetails.PricingPhase phase = offer == null ? null : recurringPhase(offer);
+						if (phase == null) {
+							Log.e(TAG, "queryDetails: subscription " + id + " has no offer");
+							queryFailed(nativePointer, id);
+							continue;
+						}
+						price = phase.getFormattedPrice();
+						micros = phase.getPriceAmountMicros();
+						currency = phase.getPriceCurrencyCode();
+						period = phase.getBillingPeriod();
+						m_subscriptionIds.add(id);
+					} else {
+						final ProductDetails.OneTimePurchaseOfferDetails offer = details.getOneTimePurchaseOfferDetails();
+						if (offer == null) {
+							Log.e(TAG, "queryDetails: " + id + " is not a one-time product");
+							queryFailed(nativePointer, id);
+							continue;
+						}
+						price = offer.getFormattedPrice();
+						micros = offer.getPriceAmountMicros();
+						currency = offer.getPriceCurrencyCode();
 					}
 					m_productDetails.put(id, details);
 					registered.add(id);
-					registerProduct(nativePointer, id, offer.getFormattedPrice(), details.getTitle(), details.getDescription());
+					registerProduct(nativePointer, id, price, details.getTitle(), details.getDescription(), micros, currency, period);
 				}
 				for (UnfetchedProduct unfetched : result.getUnfetchedProductList()) {
 					Log.w(TAG, "queryDetails: unknown product " + unfetched.getProductId() + " (status " + unfetched.getStatusCode() + ")");
@@ -163,7 +213,7 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 				queryFailed(nativePointer, id);
 			}
 			if (!registered.isEmpty()) {
-				queryPurchases(registered.toArray(new String[0]));
+				queryPurchases(registered.toArray(new String[0]), 0);
 			}
 		});
 	}
@@ -182,8 +232,17 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 		}
 		final Activity activity = (Activity)m_context;
 		activity.runOnUiThread(() -> {
+			BillingFlowParams.ProductDetailsParams.Builder productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details);
+			if (m_subscriptionIds.contains(identifier)) {
+				final ProductDetails.SubscriptionOfferDetails offer = subscriptionOffer(details);
+				if (offer == null) {
+					purchaseFailed(m_nativePointer, identifier, FAILUREREASON_ERROR, "No subscription offer available");
+					return;
+				}
+				productParams.setOfferToken(offer.getOfferToken());
+			}
 			List<BillingFlowParams.ProductDetailsParams> params = new ArrayList<>();
-			params.add(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build());
+			params.add(productParams.build());
 			m_pendingPurchaseId = identifier;
 			BillingResult result = m_billingClient.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(params).build());
 			if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
@@ -224,7 +283,7 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 		purchaseFailed(m_nativePointer, identifier, FAILUREREASON_ERROR, describe(result));
 		if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
 			// Re-publish the owned (unfinalized) purchase so the application can finalize it.
-			queryPurchases(new String[] { identifier });
+			queryPurchases(new String[] { identifier }, 0);
 		}
 	}
 
@@ -252,6 +311,8 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 		if (state == Purchase.PurchaseState.PENDING) {
 			// Completed later (e.g. cash payment); onPurchasesUpdated fires again when it does.
 			Log.i(TAG, "Purchase pending for " + id);
+			purchasePending(m_nativePointer, id, purchase.getSignature(), purchase.getOriginalJson(),
+					purchase.getPurchaseToken(), nonNull(purchase.getOrderId()), purchase.getPurchaseTime());
 			return;
 		}
 		if (state != Purchase.PurchaseState.PURCHASED) {
@@ -266,29 +327,44 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 				purchase.getPurchaseToken(), nonNull(purchase.getOrderId()), purchase.getPurchaseTime());
 	}
 
-	// Reports owned purchases of the given products (registerPurchased) and then
-	// purchasesQueried() once done - also on error, so the native side never stalls.
-	public void queryPurchases(final String[] productIds) {
+	// Reports owned (and pending) purchases of the given products - one-time products and
+	// subscriptions - with registerPurchased(), then purchasesQueried() once both queries are
+	// done, also on error so the native side never stalls. requestId is echoed back (0: none).
+	public void queryPurchases(final String[] productIds, final int requestId) {
 		final Set<String> ids = new HashSet<>(Arrays.asList(productIds));
-		m_billingClient.queryPurchasesAsync(
-				QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
-				(BillingResult billingResult, List<Purchase> purchases) -> {
-					final long nativePointer = m_nativePointer;
-					if (billingResult.getResponseCode() != BillingClient.BillingResponseCode.OK) {
-						Log.e(TAG, "queryPurchases: cannot retrieve purchases: " + describe(billingResult));
-					} else if (purchases != null) {
-						for (Purchase purchase : purchases) {
-							final String id = productId(purchase);
-							if (!ids.contains(id) || purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED || !verified(purchase)) {
-								continue;
+		final AtomicInteger remaining = new AtomicInteger(2);
+		final StringBuffer errors = new StringBuffer();
+		for (final String productType : new String[] { BillingClient.ProductType.INAPP, BillingClient.ProductType.SUBS }) {
+			m_billingClient.queryPurchasesAsync(
+					QueryPurchasesParams.newBuilder().setProductType(productType).build(),
+					(BillingResult billingResult, List<Purchase> purchases) -> {
+						final long nativePointer = m_nativePointer;
+						if (billingResult.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+							Log.e(TAG, "queryPurchases(" + productType + "): cannot retrieve purchases: " + describe(billingResult));
+							synchronized (errors) {
+								errors.append(errors.length() > 0 ? "; " : "").append(describe(billingResult));
 							}
-							registerPurchased(nativePointer, id, purchase.getSignature(), purchase.getOriginalJson(),
-									purchase.getPurchaseToken(), nonNull(purchase.getOrderId()), purchase.getPurchaseTime(),
-									purchase.isAcknowledged());
+						} else if (purchases != null) {
+							for (Purchase purchase : purchases) {
+								final String id = productId(purchase);
+								final int state = purchase.getPurchaseState();
+								if (!ids.contains(id) || (state != Purchase.PurchaseState.PURCHASED && state != Purchase.PurchaseState.PENDING) || !verified(purchase)) {
+									continue;
+								}
+								registerPurchased(nativePointer, requestId, id, purchase.getSignature(), purchase.getOriginalJson(),
+										purchase.getPurchaseToken(), nonNull(purchase.getOrderId()), purchase.getPurchaseTime(),
+										purchase.isAcknowledged(), state == Purchase.PurchaseState.PENDING);
+							}
 						}
-					}
-					purchasesQueried(nativePointer);
-				});
+						if (remaining.decrementAndGet() == 0) {
+							final String error;
+							synchronized (errors) {
+								error = errors.toString();
+							}
+							purchasesQueried(nativePointer, requestId, error.isEmpty(), error);
+						}
+					});
+		}
 	}
 
 	public void consumePurchase(String purchaseToken) {
@@ -364,10 +440,13 @@ public class InAppPurchase implements PurchasesUpdatedListener {
 	private static native void connectionReady(long nativePointer);
 	private static native void connectionFailed(long nativePointer, int responseCode, String message);
 	private static native void queryFailed(long nativePointer, String productId);
-	private static native void registerProduct(long nativePointer, String productId, String price, String title, String description);
-	private static native void registerPurchased(long nativePointer, String productId, String signature, String data,
-			String purchaseToken, String orderId, long timestamp, boolean acknowledged);
-	private static native void purchasesQueried(long nativePointer);
+	private static native void registerProduct(long nativePointer, String productId, String price, String title, String description,
+			long priceAmountMicros, String currencyCode, String subscriptionPeriod);
+	private static native void registerPurchased(long nativePointer, int requestId, String productId, String signature, String data,
+			String purchaseToken, String orderId, long timestamp, boolean acknowledged, boolean pending);
+	private static native void purchasesQueried(long nativePointer, int requestId, boolean success, String error);
+	private static native void purchasePending(long nativePointer, String productId, String signature, String data,
+			String purchaseToken, String orderId, long timestamp);
 	private static native void purchaseSucceeded(long nativePointer, String productId, String signature, String data,
 			String purchaseToken, String orderId, long timestamp);
 	private static native void purchaseFailed(long nativePointer, String productId, int failureReason, String errorString);

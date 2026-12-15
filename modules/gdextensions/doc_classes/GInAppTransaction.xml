@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GInAppTransaction" inherits="Reference" version="3.2">
+	<brief_description>
+		The outcome of a purchase in the external app store.
+	</brief_description>
+	<description>
+		Emitted by [signal GInAppStore.transaction_ready] after a purchase, a restore, or for an unfinalized transaction found at start-up.
+		Always call [method finalize] - regardless of [member status] - once the application stored the outcome; unfinalized transactions are emitted again on the next start, and Google Play refunds purchases which are not finalized within 3 days. The same transaction may be emitted more than once, so check whether it was handled before.
+		[codeblock]
+		func _on_transaction_ready(t):
+		    if t.status == GInAppTransaction.PurchaseApproved or t.status == GInAppTransaction.PurchaseRestored:
+		        grant(t.product.identifier)
+		    t.finalize()
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="finalize">
+			<return type="void" />
+			<description>
+				Completes the transaction: consumables are consumed (can be bought again), unlockables and subscriptions are acknowledged. No-op for pending transactions.
+			</description>
+		</method>
+		<method name="get_verification_data">
+			<return type="Dictionary" />
+			<description>
+				Everything a server needs to verify the purchase with the store: [code]platform[/code], [code]product_id[/code], [code]product_type[/code] ([code]"consumable"[/code], [code]"unlockable"[/code] or [code]"subscription"[/code]), [code]order_id[/code], [code]timestamp[/code] and, depending on the platform:
+				- Google Play: [code]purchase_token[/code], [code]purchase_data[/code], [code]signature[/code].
+				- App Store: [code]transaction_id[/code], [code]original_transaction_id[/code].
+				- Fake store: [code]transaction_id[/code].
+			</description>
+		</method>
+		<method name="platform_property">
+			<return type="String" />
+			<argument index="0" name="name" type="String" />
+			<description>
+				Platform specific property. Google Play: [code]"AndroidSignature"[/code], [code]"AndroidPurchaseData"[/code], [code]"AndroidPurchaseToken"[/code]. App Store: [code]"AppleTransactionId"[/code], [code]"AppleOriginalTransactionId"[/code], [code]"AppleReceipt"[/code] (base64). Fake store: [code]"FakeTransactionId"[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="error_string" type="String" setter="" getter="get_error_string">
+			Store specific description of the error when the purchase failed.
+		</member>
+		<member name="failure_reason" type="int" setter="" getter="get_failure_reason" enum="GInAppTransaction.FailureReason">
+			Why the purchase failed.
+		</member>
+		<member name="order_id" type="String" setter="" getter="get_order_id">
+			Unique identifier of the transaction; may be empty (e.g. canceled purchases).
+		</member>
+		<member name="platform" type="String" setter="" getter="get_platform">
+			Store the transaction comes from: [code]"google_play"[/code], [code]"app_store"[/code] or [code]"fake"[/code].
+		</member>
+		<member name="product" type="GInAppProduct" setter="" getter="get_product">
+			The purchased product. May be [code]null[/code] for failures of unknown products.
+		</member>
+		<member name="status" type="int" setter="" getter="get_status" enum="GInAppTransaction.TransactionStatus">
+			Outcome of the transaction.
+		</member>
+		<member name="timestamp" type="int" setter="" getter="get_timestamp">
+			Unix time (seconds) of the transaction, 0 if there is none.
+		</member>
+	</members>
+	<constants>
+		<constant name="PurchaseUnknown" value="0" enum="TransactionStatus">
+			Status not set.
+		</constant>
+		<constant name="PurchaseApproved" value="1" enum="TransactionStatus">
+			The purchase completed. Grant the product, then finalize.
+		</constant>
+		<constant name="PurchaseFailed" value="2" enum="TransactionStatus">
+			The purchase did not complete, see [member failure_reason].
+		</constant>
+		<constant name="PurchaseRestored" value="3" enum="TransactionStatus">
+			An unlockable or active subscription restored by [method GInAppStore.restore_purchases].
+		</constant>
+		<constant name="PurchasePending" value="4" enum="TransactionStatus">
+			Waiting for an external action, reported by [signal GInAppStore.transaction_pending].
+		</constant>
+		<constant name="NoFailure" value="0" enum="FailureReason">
+			The transaction did not fail.
+		</constant>
+		<constant name="CanceledByUser" value="1" enum="FailureReason">
+			The user canceled the purchase.
+		</constant>
+		<constant name="ErrorOccurred" value="2" enum="FailureReason">
+			An error occurred, see [member error_string].
+		</constant>
+	</constants>
+</class>

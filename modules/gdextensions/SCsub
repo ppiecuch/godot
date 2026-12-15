@@ -541,7 +541,8 @@ if os.path.isdir("submodules/iap") and is_enabled("iap"):
                     % (IAP_ANDROID_MIN_SDK, env["ndk_platform"])
                 )
         else:
-            print("(GDextensions) IAP is not available on platform '%s'." % env["platform"])
+            # No native store: only the fake store (gdextensions/iap/fake_store) is available.
+            iap_platform_sources = []
         if iap_platform_sources is None:
             env["gdext_enable_submodules"].remove("iap")
         else:

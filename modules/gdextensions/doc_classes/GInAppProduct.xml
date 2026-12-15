@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GInAppProduct" inherits="Reference" version="3.2">
+	<brief_description>
+		A product available in the external app store.
+	</brief_description>
+	<description>
+		A product registered with [GInAppStore] and confirmed by the store. The title, description and price are localized by the store.
+		Purchase it with [method purchase]; the owning store emits [signal GInAppStore.transaction_ready] when the purchase flow ends.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="purchase">
+			<return type="void" />
+			<description>
+				Starts the purchase flow. Asynchronous: the result arrives as [signal GInAppStore.transaction_ready] (or [signal GInAppStore.transaction_pending]).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="currency_code" type="String" setter="" getter="get_currency_code">
+			ISO 4217 currency code of the price, e.g. [code]"EUR"[/code]. Empty if unknown.
+		</member>
+		<member name="description" type="String" setter="" getter="get_description">
+			Description as reported by the store.
+		</member>
+		<member name="identifier" type="String" setter="" getter="get_identifier">
+			Product identifier, as registered in the store (Play Console / App Store Connect).
+		</member>
+		<member name="price" type="String" setter="" getter="get_price">
+			Formatted price including the currency, in the user's locale. For subscriptions, the recurring price.
+		</member>
+		<member name="price_amount_micros" type="int" setter="" getter="get_price_amount_micros">
+			Price in millionths of the currency unit, e.g. [code]1990000[/code] for 1.99. 0 if unknown.
+		</member>
+		<member name="product_type" type="int" setter="" getter="get_product_type" enum="GInAppProduct.ProductType">
+			The product type.
+		</member>
+		<member name="subscription_period" type="String" setter="" getter="get_subscription_period">
+			ISO 8601 billing period of a subscription, e.g. [code]"P1M"[/code] or [code]"P1Y"[/code]. Empty for other products.
+		</member>
+		<member name="title" type="String" setter="" getter="get_title">
+			Title as reported by the store.
+		</member>
+	</members>
+	<constants>
+		<constant name="Consumable" value="0" enum="ProductType">
+			Can be bought again once its transaction is finalized (e.g. coins).
+		</constant>
+		<constant name="Unlockable" value="1" enum="ProductType">
+			Bought once per user; restorable with [method GInAppStore.restore_purchases].
+		</constant>
+		<constant name="Subscription" value="2" enum="ProductType">
+			Auto-renewable subscription; restorable while active. Expiry and renewals are known to the store server - verify them with a backend (e.g. [KomsoftGw]).
+		</constant>
+	</constants>
+</class>
