@@ -235,6 +235,12 @@ func _run():
 		if int(e.get("status", 0)) == 503 and e.get("rule") != null:
 			held += 1
 	check(held > 0, "...the simulated drain's 503s are there, tagged with the rule (%d)" % held)
+	r = yield(admin(HTTPClient.METHOD_GET, "/v1/admin/dev/requests?limit=200&status=maintenance&device=" + device.percent_encode()), "completed")
+	var told = {}
+	for e in r[1].get("requests", []):
+		told[e.get("maintenance")] = true
+	check(r[0] == 200 and told.has("announced") and told.has("draining"),
+		"...status=maintenance: the calls that told this client about the deploy, with their phase (%s)" % str(told.keys()))
 	var newest = mine[0] if mine.size() else {}
 	check(String(newest.get("path", "")).find("leaderboards") >= 0, "...newest first: the last list_leaderboards (%s)" % newest.get("path", ""))
 	r = yield(admin(HTTPClient.METHOD_GET, "/v1/admin/dev/requests/%d" % int(newest.get("id", 0))), "completed")
