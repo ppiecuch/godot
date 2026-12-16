@@ -220,6 +220,33 @@ func _run():
 	check(KomsoftGw.pending_count() == 0, "...every held call was delivered (pending %d)" % KomsoftGw.pending_count())
 	yield(remove_rules(), "completed")
 
+	# Request inspector: what this client really sent, seen from the gateway
+	o = yield(list_call(), "completed")
+	r = yield(admin(HTTPClient.METHOD_GET, "/v1/admin/dev/requests?limit=200&device=" + device.percent_encode()), "completed")
+	var mine = r[1].get("requests", [])
+	check(r[0] == 200 and mine.size() > 0, "inspector: this device's requests are recorded (%d)" % mine.size())
+	var headers_ok = true
+	for e in mine:
+		if e.get("clientVersion") != "1.0" or e.get("service") != OS.get_environment("KGW_SERVICE"):
+			headers_ok = false
+	check(headers_ok, "...each with this client's version and service (User-Agent prefix)")
+	var held = 0
+	for e in mine:
+		if int(e.get("status", 0)) == 503 and e.get("rule") != null:
+			held += 1
+	check(held > 0, "...the simulated drain's 503s are there, tagged with the rule (%d)" % held)
+	var newest = mine[0] if mine.size() else {}
+	check(String(newest.get("path", "")).find("leaderboards") >= 0, "...newest first: the last list_leaderboards (%s)" % newest.get("path", ""))
+	r = yield(admin(HTTPClient.METHOD_GET, "/v1/admin/dev/requests/%d" % int(newest.get("id", 0))), "completed")
+	var sent_key = ""
+	for h in r[1].get("requestHeaders", []):
+		if h[0] == "x-api-key":
+			sent_key = h[1]
+	var key = KomsoftGw.get_api_key()
+	check(key.length() > 4 and sent_key == "***" + key.right(key.length() - 4), "...the API key was sent, and the inspector shows it masked (%s)" % sent_key)
+	check(JSON.print(r[1]).find(key) < 0, "...the full key appears nowhere in the inspector")
+	check(String(r[1].get("curl", "")).find("$API_KEY") >= 0, "...its curl command reproduces the call with $API_KEY")
+
 	print("RESULT %d passed, %d failed, %d known gaps" % [passed, failed, xfailed])
 	print("EV ", JSON.print({"ev": "done", "passed": passed, "failed": failed, "xfailed": xfailed}))
 	quit(1 if failed > 0 else 0)
