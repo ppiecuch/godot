@@ -188,7 +188,7 @@ func _run():
 
 	yield(add_rule({"action": "bad_json"}), "completed")
 	o = yield(list_call(), "completed")
-	check(o[0].begins_with("fail:"), "a 200 with a broken JSON body -> request_failed (%s)" % o[0], true)
+	check(o[0].begins_with("fail:200:invalid response"), "a 200 with a broken JSON body -> request_failed(list, 200, invalid response) (%s)" % o[0])
 	yield(remove_rules(), "completed")
 
 	o = yield(list_call(), "completed")

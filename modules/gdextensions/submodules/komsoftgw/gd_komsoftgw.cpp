@@ -52,6 +52,17 @@ static String kgw_string_from_utf8(const PoolByteArray &p_data) {
 	return s;
 }
 
+static bool kgw_parse_object(const PoolByteArray &p_body, Dictionary &r_out) {
+	Variant data;
+	String error_string;
+	int error_line = 0;
+	if (JSON::parse(kgw_string_from_utf8(p_body), data, error_string, error_line) != OK || data.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	r_out = data;
+	return true;
+}
+
 static Dictionary kgw_parse_json(const String &p_json) {
 	Variant data;
 	String error_string;
@@ -64,6 +75,10 @@ static Dictionary kgw_parse_json(const String &p_json) {
 	}
 	return Dictionary();
 }
+
+// A 2xx body must be a JSON object: a truncated / corrupted response is a failure,
+// not an empty result (an empty board list and a broken response must differ).
+static const char *KGW_BAD_BODY = "invalid response from the gateway (not a JSON object)";
 
 // ── pure request-shaping helpers (file-local and side-effect-free so the doctest
 //    section at the bottom can exercise them without any networking) ──────────
@@ -443,7 +458,11 @@ void KomsoftGw::_on_list_completed(int p_result, int p_code, PoolStringArray, Po
 		_fail("list", p_result, p_code, p_body);
 		return;
 	}
-	Dictionary d = kgw_parse_json(kgw_string_from_utf8(p_body));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "list", p_code, KGW_BAD_BODY);
+		return;
+	}
 	emit_signal("leaderboards_received", d.get("leaderboards", Array()));
 }
 
@@ -452,7 +471,11 @@ void KomsoftGw::_on_token_completed(int p_result, int p_code, PoolStringArray, P
 		_fail("token", p_result, p_code, p_body);
 		return;
 	}
-	Dictionary d = kgw_parse_json(kgw_string_from_utf8(p_body));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "token", p_code, KGW_BAD_BODY);
+		return;
+	}
 	emit_signal("submit_token_received", d.get("token", ""), d.get("expiresIn", 0));
 }
 
@@ -461,7 +484,12 @@ void KomsoftGw::_on_submit_completed(int p_result, int p_code, PoolStringArray, 
 		_fail("submit", p_result, p_code, p_body);
 		return;
 	}
-	emit_signal("score_submitted", kgw_parse_json(kgw_string_from_utf8(p_body)));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "submit", p_code, KGW_BAD_BODY);
+		return;
+	}
+	emit_signal("score_submitted", d);
 }
 
 void KomsoftGw::_on_rank_completed(int p_result, int p_code, PoolStringArray, PoolByteArray p_body) {
@@ -469,7 +497,12 @@ void KomsoftGw::_on_rank_completed(int p_result, int p_code, PoolStringArray, Po
 		_fail("rank", p_result, p_code, p_body);
 		return;
 	}
-	emit_signal("rank_received", kgw_parse_json(kgw_string_from_utf8(p_body)));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "rank", p_code, KGW_BAD_BODY);
+		return;
+	}
+	emit_signal("rank_received", d);
 }
 
 void KomsoftGw::_on_top_completed(int p_result, int p_code, PoolStringArray, PoolByteArray p_body) {
@@ -477,7 +510,11 @@ void KomsoftGw::_on_top_completed(int p_result, int p_code, PoolStringArray, Poo
 		_fail("top", p_result, p_code, p_body);
 		return;
 	}
-	Dictionary d = kgw_parse_json(kgw_string_from_utf8(p_body));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "top", p_code, KGW_BAD_BODY);
+		return;
+	}
 	emit_signal("top_received", d.get("entries", Array()), d.get("nextCursor", ""));
 }
 
@@ -486,7 +523,12 @@ void KomsoftGw::_on_distribution_completed(int p_result, int p_code, PoolStringA
 		_fail("distribution", p_result, p_code, p_body);
 		return;
 	}
-	emit_signal("distribution_received", kgw_parse_json(kgw_string_from_utf8(p_body)));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "distribution", p_code, KGW_BAD_BODY);
+		return;
+	}
+	emit_signal("distribution_received", d);
 }
 
 void KomsoftGw::_on_friends_completed(int p_result, int p_code, PoolStringArray, PoolByteArray p_body) {
@@ -494,7 +536,11 @@ void KomsoftGw::_on_friends_completed(int p_result, int p_code, PoolStringArray,
 		_fail("friends", p_result, p_code, p_body);
 		return;
 	}
-	Dictionary d = kgw_parse_json(kgw_string_from_utf8(p_body));
+	Dictionary d;
+	if (!kgw_parse_object(p_body, d)) {
+		emit_signal("request_failed", "friends", p_code, KGW_BAD_BODY);
+		return;
+	}
 	emit_signal("friends_received", d.get("entries", Array()));
 }
 
@@ -1219,6 +1265,30 @@ TEST_CASE("[komsoftgw] the API key response is stored and used by the next calls
 	CHECK(probe->failed_message == "no api_key in the response");
 	CHECK(gw->get_api_key() == "k-123");
 	gw->disconnect("api_key_received", probe, "_api_key");
+	gw->disconnect("request_failed", probe, "_failed");
+	memdelete(probe);
+	gw->reset();
+}
+
+TEST_CASE("[komsoftgw] a 2xx with a broken body is a failure, not an empty result") {
+	KomsoftGw *gw = kgw_test_singleton();
+	gw->configure("http://x", "karateka", "k", "a1b2c3d4e <Player>");
+	KgwTestProbe *probe = kgw_probe();
+	gw->connect("request_failed", probe, "_failed");
+	const char *callbacks[][2] = { { "_on_list_completed", "list" }, { "_on_token_completed", "token" }, { "_on_submit_completed", "submit" },
+		{ "_on_rank_completed", "rank" }, { "_on_top_completed", "top" }, { "_on_distribution_completed", "distribution" },
+		{ "_on_friends_completed", "friends" } };
+	for (int i = 0; i < 7; i++) {
+		probe->failed_endpoint = "";
+		gw->call(callbacks[i][0], BasicHTTPRequest::RESULT_SUCCESS, 200, PoolStringArray(), kgw_bytes("{\"truncated\": [1, 2, "));
+		CHECK_MESSAGE(probe->failed_endpoint == callbacks[i][1], callbacks[i][0]);
+		CHECK(probe->failed_code == 200);
+		CHECK(probe->failed_message.begins_with("invalid response"));
+		// a valid object is not a failure
+		probe->failed_endpoint = "";
+		gw->call(callbacks[i][0], BasicHTTPRequest::RESULT_SUCCESS, 200, PoolStringArray(), kgw_bytes("{}"));
+		CHECK(probe->failed_endpoint == "");
+	}
 	gw->disconnect("request_failed", probe, "_failed");
 	memdelete(probe);
 	gw->reset();
