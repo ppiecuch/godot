@@ -547,6 +547,10 @@ if os.path.isdir("submodules/iap") and is_enabled("iap"):
             env["gdext_enable_submodules"].remove("iap")
         else:
             env_module.Prepend(CPPPATH=["submodules/iap"])
+            # Built here, not by the generic module loop (not in `modules`), so the
+            # loop never defines this: without it register_iap_platform() is skipped
+            # and no IAP class exists at runtime.
+            env_module.Append(CPPDEFINES=["GDEXT_IAP_ENABLED"])
             sources += Glob("submodules/iap/*.cpp") + iap_platform_sources
 
 # Tell the Android gradle build whether to package the IAP Java backend (lib/src-iap) and
