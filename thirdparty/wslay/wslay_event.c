@@ -487,9 +487,14 @@ wslay_event_call_on_frame_recv_end_callback(wslay_event_context_ptr ctx) {
 }
 
 static int wslay_event_is_valid_status_code(uint16_t status_code) {
-  return (1000 <= status_code && status_code <= 1011 && status_code != 1004 &&
+  // -- GODOT start --
+  // Accept the IANA-registered 1012 (service restart), 1013 (try again later)
+  // and 1014 (bad gateway): servers send them when they redeploy. Rejecting
+  // them failed the close handshake and left the connection open forever.
+  return (1000 <= status_code && status_code <= 1014 && status_code != 1004 &&
           status_code != 1005 && status_code != 1006) ||
          (3000 <= status_code && status_code <= 4999);
+  // -- GODOT end --
 }
 
 static int wslay_event_config_get_no_buffering(wslay_event_context_ptr ctx) {

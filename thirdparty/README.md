@@ -592,6 +592,9 @@ File extracted from upstream release tarball:
 - All `*.h` in `lib/includes/wslay/` as `wslay/`
 - `wslay/wslay.h` has a small Godot addition to fix MSVC build.
   See `patches/msvcfix.diff`
+- `wslay_event.c` accepts the close codes 1012-1014 (service restart, try
+  again later, bad gateway), which servers send on redeploy.
+  See `patches/close-codes-1012-1014.diff`
 - `COPYING`
 
 
