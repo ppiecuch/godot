@@ -1,7 +1,7 @@
 # Manual smoke test for the KomsoftGw leaderboard client.
 #
 # Usage: attach this script to a Node in a scene, fill in BASE_URL / API_KEY /
-# USER_ID (issue a key via POST /v1/request-api-key), and run. Watch the output.
+# USER_ID (or get a key with KomsoftGw.request_api_key()), and run. Watch the output.
 #
 # KomsoftGw is a global singleton holding all actions; KomsoftGwNode drives the
 # request queue each frame. You must add one KomsoftGwNode to the tree.
@@ -10,7 +10,7 @@ extends Node
 const BASE_URL := "http://localhost:8080"
 const SERVICE := "pingpal"
 const API_KEY := "<user-api-key>"
-const USER_ID := "abc123xyz TestPlayer"   # 9-char id + display name
+const USER_ID := "abc123xyz <TestPlayer>"   # 9 alphanumerics, a space, the name in <> (KomsoftGw.make_user_id)
 const BOARD := "weekly_highscore"
 
 func _ready() -> void:

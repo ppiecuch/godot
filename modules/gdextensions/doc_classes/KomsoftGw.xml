@@ -7,14 +7,15 @@
 		[KomsoftGw] is an autoload-style singleton that talks to a KomSoft Gateway backend's leaderboard API over HTTP. It holds the connection config and exposes every action (submit, rank, top, distribution, friends). Because it is a singleton, you can call it from any script without holding a reference.
 		[b]Pumping.[/b] Every call is [i]queued[/i] and is only issued and polled while something pumps the singleton. Add one [KomsoftGwNode] to your scene tree — it calls [method pump] each frame — and all queued work progresses. You can also call [method pump] yourself if you drive processing manually. [method pending_count] reports how many requests are queued or in flight.
 		[b]Asynchronous results.[/b] Each action completes through a signal ([signal score_submitted], [signal rank_received], …) or [signal request_failed] on error. Actions never return data directly.
-		[b]Authentication.[/b] Exactly like the chat API, every call is authenticated with a per-user API key. Obtain a key from the gateway first ([code]POST /v1/request-api-key[/code] with [code]{user_id, service}[/code] — typically the app already holds this key for chat) and pass it to [method configure]. Calls without a valid key for the configured [code]user_id[/code]/[code]service[/code] pair fail with [signal request_failed] code [code]401[/code]. The client automatically attaches the headers the gateway requires ([code]User-Agent[/code], [code]X-Client-Version[/code], [code]x-api-key[/code]).
+		[b]Authentication.[/b] Exactly like the chat API, every call is authenticated with a per-user API key. Obtain it with [method request_api_key] (or pass a key the app already holds to [method configure]); it is stored and used by every later call. Calls without a valid key for the configured [code]user_id[/code]/[code]service[/code] pair fail with [signal request_failed] code [code]401[/code]. The client automatically attaches the headers the gateway requires ([code]User-Agent[/code], [code]X-Client-Version[/code], [code]x-api-key[/code]).
+		[b]Identity and rooms.[/b] On first launch make a user id with [method make_user_id] and keep it (with [member device_id]); [method request_api_key] gets the user's key from the service's pool (the same id always gets the same key back). [method request_device_token] turns a room code into the token a [KomsoftGwTunnel] opens with.
 		[b]Board types.[/b] One backend storage model drives several read projections. A board's visibility decides whether open browsing is allowed; the method you call decides what is exposed: [method get_rank] (private "you are #47 of 1,240" plus optional neighbors), [method get_distribution] (percentile bands / histogram with no names), [method get_top] (public browsable top-N), and [method get_friends] (ranking filtered to a set of friend ids).
 		[codeblock]
 		func _ready():
 		    add_child(KomsoftGwNode.new()) # required: drives the queue
 		    KomsoftGw.set_use_ssl(true)
-		    # user_id is the gateway identity: "&lt;9-char-id&gt; &lt;display name&gt;".
-		    KomsoftGw.configure("https://api.example.com", "pingpal", api_key, "abc123xyz Alice")
+		    # user_id is the gateway identity: 9 alphanumerics, a space, the name in &lt;&gt; (see make_user_id).
+		    KomsoftGw.configure("https://api.example.com", "pingpal", api_key, "abc123xyz &lt;Alice&gt;")
 		    KomsoftGw.connect("score_submitted", self, "_on_submitted")
 		    KomsoftGw.connect("request_failed", self, "_on_failed")
 		    KomsoftGw.submit_score("weekly_highscore", 4200, {"level": 7})
@@ -131,11 +132,95 @@
 				Queues a request for a ranking of [code]board_key[/code] filtered to [code]friend_ids[/code] (gateway identity strings). The configured user is always included, so they see their own row among friends. No social graph is stored on the server — the client supplies the id set. Emits [signal friends_received] with the ranked [code]entries[/code] (each carrying its global rank and an [code]isYou[/code] flag).
 			</description>
 		</method>
+		<method name="make_user_id">
+			<return type="String">
+			</return>
+			<argument index="0" name="display_name" type="String">
+			</argument>
+			<description>
+				Returns a new gateway user id: 9 random ASCII alphanumerics, a space, and [code]display_name[/code] in [code]&lt;&gt;[/code] (e.g. [code]"a1b2c3d4e &lt;Red Tiger 42&gt;"[/code]). An empty name becomes [code]Player[/code]; [code]&lt;[/code] and [code]&gt;[/code] are removed from it. Store the result: the API key belongs to it.
+			</description>
+		</method>
+		<method name="is_valid_user_id">
+			<return type="bool">
+			</return>
+			<argument index="0" name="user_id" type="String">
+			</argument>
+			<description>
+				Returns [code]true[/code] if [code]user_id[/code] has the format the gateway accepts (9 alphanumerics, one space, a non-empty name in [code]&lt;&gt;[/code]).
+			</description>
+		</method>
+		<method name="request_api_key">
+			<return type="void">
+			</return>
+			<description>
+				Queues [code]POST /v1/request-api-key[/code] for the configured user id and service. On success the key is stored (see [method get_api_key]) and [signal api_key_received] fires. An empty key pool fails with code [code]503[/code]. The gateway rate-limits this per IP (about one a minute), so keep the key instead of asking again. Requires a valid user id.
+			</description>
+		</method>
+		<method name="request_device_token">
+			<return type="void">
+			</return>
+			<argument index="0" name="access_code" type="String">
+			</argument>
+			<argument index="1" name="device_name" type="String" default="&quot;&quot;">
+			</argument>
+			<argument index="2" name="device_type" type="String" default="&quot;&quot;">
+			</argument>
+			<argument index="3" name="metadata" type="Dictionary" default="{}">
+			</argument>
+			<description>
+				Queues [code]POST /v1/p2p/device-token[/code], authorised by the user's API key, for this [member device_id]. [code]access_code[/code] is the room: every player of a match uses the same one. Emits [signal device_token_received]. A [code]401[/code] means the gateway doesn't know the key (e.g. a reset server): call [method request_api_key] again.
+			</description>
+		</method>
+		<method name="tunnel_url" qualifiers="const">
+			<return type="String">
+			</return>
+			<argument index="0" name="device_token" type="String">
+			</argument>
+			<description>
+				Returns the [code]/v1/tunnel/ws[/code] URL for a device token: the base URL with [code]ws://[/code] or [code]wss://[/code], plus the escaped token and service. Used by [method KomsoftGwTunnel.open].
+			</description>
+		</method>
+		<method name="tunnel_count" qualifiers="const">
+			<return type="int">
+			</return>
+			<description>
+				Returns how many [KomsoftGwTunnel]s are open or connecting (and so polled by [method pump]).
+			</description>
+		</method>
+		<method name="get_base_url" qualifiers="const">
+			<return type="String">
+			</return>
+			<description>
+				Returns the configured base URL (without a trailing slash).
+			</description>
+		</method>
+		<method name="get_service" qualifiers="const">
+			<return type="String">
+			</return>
+			<description>
+				Returns the configured service id.
+			</description>
+		</method>
+		<method name="get_api_key" qualifiers="const">
+			<return type="String">
+			</return>
+			<description>
+				Returns the user's API key: the configured one, or the one [method request_api_key] received.
+			</description>
+		</method>
+		<method name="get_user_id" qualifiers="const">
+			<return type="String">
+			</return>
+			<description>
+				Returns the configured user id.
+			</description>
+		</method>
 		<method name="pump">
 			<return type="void">
 			</return>
 			<description>
-				Issues any queued actions and polls in-flight requests once. [KomsoftGwNode] calls this every frame; call it yourself only if you drive processing manually.
+				Issues any queued actions, polls in-flight requests and the open [KomsoftGwTunnel]s once. [KomsoftGwNode] calls this every frame; call it yourself only if you drive processing manually.
 			</description>
 		</method>
 		<method name="pending_count" qualifiers="const">
@@ -175,6 +260,63 @@
 			</return>
 			<description>
 				Returns the per-request timeout in seconds. See [member timeout].
+			</description>
+		</method>
+		<method name="submit_purchase">
+			<return type="void">
+			</return>
+			<argument index="0" name="purchase" type="Dictionary">
+			</argument>
+			<argument index="1" name="transaction" type="Variant" default="null">
+			</argument>
+			<description>
+				Sends a store purchase to the gateway for verification ([code]POST /v1/store/purchases[/code]). [code]purchase[/code] needs [code]platform[/code] ([code]google_play[/code], [code]app_store[/code] or [code]fake[/code]) and [code]product_id[/code], plus [code]purchase_token[/code] (Google Play) or [code]transaction_id[/code] (App Store, fake store); [method GInAppTransaction.get_verification_data] gives exactly these fields. Emits [signal purchase_verified] or [signal purchase_failed]; [code]transaction[/code] is passed back so it can be finalized once verified. Needs a valid user id ([method make_user_id]); no API key is needed.
+			</description>
+		</method>
+		<method name="submit_transaction">
+			<return type="void">
+			</return>
+			<argument index="0" name="transaction" type="Object">
+			</argument>
+			<description>
+				Shortcut for [code]submit_purchase(transaction.get_verification_data(), transaction)[/code] with a [GInAppTransaction] from [signal GInAppStore.transaction_ready].
+			</description>
+		</method>
+		<method name="get_entitlements">
+			<return type="void">
+			</return>
+			<description>
+				Requests the user's active entitlements and recorded purchases. Emits [signal entitlements_received]. Needs the user's API key.
+			</description>
+		</method>
+		<method name="get_maintenance_phase" qualifiers="const">
+			<return type="String">
+			</return>
+			<description>
+				The gateway's deploy phase as this client knows it: [code]normal[/code], [code]announced[/code] (a deploy starts soon, see [method get_maintenance_info]), [code]draining[/code] or [code]down[/code] (the gateway is away: calls are held and sent when it is back).
+			</description>
+		</method>
+		<method name="get_maintenance_info" qualifiers="const">
+			<return type="Dictionary">
+			</return>
+			<description>
+				Details of the current phase: [code]phase[/code], and when known [code]reason[/code], [code]message[/code], [code]startsInSecs[/code], [code]startsAt[/code], [code]expectedSecs[/code], [code]retryAfterSecs[/code].
+			</description>
+		</method>
+		<method name="set_maintenance_max_wait">
+			<return type="void">
+			</return>
+			<argument index="0" name="seconds" type="float">
+			</argument>
+			<description>
+				How long held calls wait for the gateway to come back (default 600 s). After that they fail with [signal request_failed] (code 503, [code]MAINTENANCE[/code]).
+			</description>
+		</method>
+		<method name="get_maintenance_max_wait" qualifiers="const">
+			<return type="float">
+			</return>
+			<description>
+				See [method set_maintenance_max_wait].
 			</description>
 		</method>
 	</methods>
@@ -240,6 +382,22 @@
 				Emitted after [method get_friends] succeeds. [code]entries[/code] is the ranked subset for the supplied friend ids.
 			</description>
 		</signal>
+		<signal name="api_key_received">
+			<argument index="0" name="api_key" type="String">
+			</argument>
+			<description>
+				Emitted after [method request_api_key] succeeds. The key is already stored and used by later calls; save it with the user id.
+			</description>
+		</signal>
+		<signal name="device_token_received">
+			<argument index="0" name="token" type="String">
+			</argument>
+			<argument index="1" name="info" type="Dictionary">
+			</argument>
+			<description>
+				Emitted after [method request_device_token] succeeds. Open a [KomsoftGwTunnel] with [code]token[/code]. [code]info[/code] is the whole response ([code]namespace[/code], [code]expires_at[/code], [code]server_peer_id[/code], [code]server_addrs[/code]).
+			</description>
+		</signal>
 		<signal name="request_failed">
 			<argument index="0" name="endpoint" type="String">
 			</argument>
@@ -249,6 +407,55 @@
 			</argument>
 			<description>
 				Emitted when any request fails. [code]endpoint[/code] identifies the call (e.g. [code]"submit"[/code], [code]"top"[/code]), [code]code[/code] is the HTTP status (or 0 for transport/timeout errors), and [code]message[/code] is a human-readable reason. A [code]401[/code] means the API key is missing or invalid for the configured user/service; [code]403[/code] on [method get_top] means the board is not public.
+			</description>
+		</signal>
+		<signal name="purchase_verified">
+			<argument index="0" name="result" type="Dictionary">
+			</argument>
+			<argument index="1" name="transaction" type="Variant">
+			</argument>
+			<description>
+				The gateway verified a purchase sent with [method submit_purchase]. [code]result[/code] has [code]purchase[/code] (id, platform, productId, productType, status, expiresAt...), [code]entitlements[/code] (the user's active feature keys) and, for purchase-gated services, [code]apiKey[/code] (also stored and announced with [signal api_key_received]). Finalize [code]transaction[/code] now.
+			</description>
+		</signal>
+		<signal name="purchase_failed">
+			<argument index="0" name="purchase" type="Dictionary">
+			</argument>
+			<argument index="1" name="code" type="int">
+			</argument>
+			<argument index="2" name="error_code" type="String">
+			</argument>
+			<argument index="3" name="message" type="String">
+			</argument>
+			<argument index="4" name="transaction" type="Variant">
+			</argument>
+			<description>
+				The purchase was not verified: [code]code[/code] is the HTTP status (0: no response), [code]error_code[/code] the gateway's code (e.g. [code]PURCHASE_NOT_FOUND[/code], [code]STORE_NOT_CONFIGURED[/code]). Leave [code]transaction[/code] unfinalized after a transient error so the store delivers it again.
+			</description>
+		</signal>
+		<signal name="entitlements_received">
+			<argument index="0" name="entitlements" type="Array">
+			</argument>
+			<argument index="1" name="purchases" type="Array">
+			</argument>
+			<description>
+				Answer to [method get_entitlements]: [code]entitlements[/code] are dictionaries with [code]feature[/code], [code]source[/code] ([code]purchase[/code], [code]manual[/code], [code]subscription[/code]) and [code]expiresAt[/code] (null: never); [code]purchases[/code] are the user's recorded purchases.
+			</description>
+		</signal>
+		<signal name="maintenance_changed">
+			<argument index="0" name="phase" type="String">
+			</argument>
+			<argument index="1" name="info" type="Dictionary">
+			</argument>
+			<description>
+				The gateway's deploy phase changed (see [method get_maintenance_phase] and [method get_maintenance_info]). Show a notice when [code]announced[/code], an "updating" state while [code]draining[/code] / [code]down[/code]; don't start long sessions until [code]normal[/code]. Calls made meanwhile are held, not failed.
+			</description>
+		</signal>
+		<signal name="service_restored">
+			<argument index="0" name="version" type="String">
+			</argument>
+			<description>
+				The gateway is back after a deploy ([code]/health[/code] answered with [code]version[/code]); held calls are being sent.
 			</description>
 		</signal>
 	</signals>
