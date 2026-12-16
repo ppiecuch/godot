@@ -197,12 +197,15 @@ func _on_maintenance(phase, info):
     $Banner.visible = phase != "normal"   # "announced" | "draining" | "down"
 
 func _on_restored(version):
-    if tunnel.get_close_code() == 1012:   # closed by the drain
+    if not tunnel.is_open():   # closed by the drain
         tunnel.reopen()
 ```
 
-A tunnel is closed with **1012** when the gateway drains, and `closed(1012,
-reason, clean)` fires. Reopen it after `service_restored`. `reopen()` keeps
+A tunnel is closed with **1001** (going away) when the gateway drains, and
+`closed(1001, reason, clean)` fires after the `system.maintenance` notice. Don't
+test for one code: gateways before 1.69.0 sent 1012, which Godot accepts only
+with the wslay patch (`thirdparty/wslay/patches/close-codes-1012-1014.diff`).
+Reopen it after `service_restored`. `reopen()` keeps
 the same slot only within the gateway's grace period (about 15 s). A swap that
 takes longer gives you a new slot, so a race in progress is lost. That is why
 races shouldn't start while `announced`.

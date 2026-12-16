@@ -7,8 +7,9 @@
 # closed(code, reason), and after a simulated "draining" notice + 1012 close the
 # client's own recovery (service_restored once /health answers, then reopen). Other
 # clients of the gateway are never affected.
-# The 1012 close is what a real deploy sends: Godot's wslay accepts it only with
-# the close-codes-1012-1014 patch (thirdparty/wslay/patches).
+# A real deploy closes tunnels with 1001 (going away). 1012 (service restart), which
+# the gateway used before, needs Godot's wslay patch (thirdparty/wslay/patches/
+# close-codes-1012-1014.diff): unpatched, the tunnel stayed "open" with no closed signal.
 #
 # Run (komsoft-gw's bin/test_godot_client.py does this with a local gateway):
 #   KGW_URL=http://127.0.0.1:8080 KGW_SERVICE=karateka KGW_ADMIN_KEY=<admin key> \
@@ -193,21 +194,28 @@ func _run():
 	check(yield(wait_for("is_open"), "completed") and opened == 2, "reopen() opens it again")
 	peer = yield(find_peer(), "completed")
 
-	# A simulated deploy for this tunnel: draining notice + 1012 close, then the
+	# 1012 (service restart): needs the wslay patch
+	closes.clear()
+	yield(admin(HTTPClient.METHOD_POST, "/v1/admin/dev/tunnel/peers/%s/close" % peer, {"code": 1012, "reason": "restart"}), "completed")
+	yield(wait_for("got_close"), "completed")
+	check(closes.size() == 1 and closes[0][0] == 1012, "a 1012 close -> closed(1012) (wslay close-codes patch) (%s)" % str(closes))
+	tunnel.reopen()
+	check(yield(wait_for("is_open"), "completed") and opened == 3, "...and reopen() after it")
+	peer = yield(find_peer(), "completed")
+
+	# A simulated deploy for this tunnel: draining notice + 1001 close, then the
 	# client's own recovery (it probes /health -> service_restored) and a reopen
 	closes.clear()
 	texts.clear()
 	yield(admin(HTTPClient.METHOD_POST, "/v1/admin/dev/tunnel/peers/%s/frame" % peer, {"maintenance": "draining", "expectedSecs": 2, "message": "simulated deploy"}), "completed")
-	r = yield(admin(HTTPClient.METHOD_POST, "/v1/admin/dev/tunnel/peers/%s/close" % peer, {"code": 1012, "reason": "deploy"}), "completed")
+	r = yield(admin(HTTPClient.METHOD_POST, "/v1/admin/dev/tunnel/peers/%s/close" % peer, {"code": 1001, "reason": "deploy"}), "completed")
 	yield(wait_for("got_close"), "completed")
-	# 1012 needs the wslay patch (thirdparty/wslay/patches/close-codes-1012-1014.diff):
-	# unpatched, wslay rejected it and the tunnel stayed "open" with no closed signal
-	check(r[0] == 200 and closes.size() == 1 and closes[0][0] == 1012 and closes[0][1] == "deploy",
-		"simulated deploy: closed(1012, deploy) (%s)" % str(closes))
+	check(r[0] == 200 and closes.size() == 1 and closes[0][0] == 1001 and closes[0][1] == "deploy",
+		"simulated deploy: closed(1001, deploy), as a real deploy closes (%s)" % str(closes))
 	check("draining" in phases, "...maintenance_changed(draining) first (%s)" % str(phases))
 	check(yield(wait_for("got_restored", 20.0), "completed"), "...the client probes /health on its own -> service_restored")
 	tunnel.reopen()
-	check(yield(wait_for("is_open"), "completed") and opened == 3, "...and the tunnel reopens after it")
+	check(yield(wait_for("is_open"), "completed") and opened == 4, "...and the tunnel reopens after it")
 	tunnel.close(1000, "done")
 
 	print("RESULT %d passed, %d failed" % [passed, failed])
