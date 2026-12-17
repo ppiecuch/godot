@@ -2,7 +2,7 @@
 /*  lfx_style.cpp                                                        */
 /*************************************************************************/
 /*  lfx: Photoshop layer styles on TTF/OTF labels (liblfx glue).         */
-/*  liblfx: see liblfx/NOTICE. Glue: MIT, as the rest of the module.     */
+/*  liblfx: thirdparty/liblfx/NOTICE. Glue: MIT, as the module.          */
 /*************************************************************************/
 
 #include "lfx_style.h"

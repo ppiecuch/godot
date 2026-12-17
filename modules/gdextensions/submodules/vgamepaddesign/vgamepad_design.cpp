@@ -45,7 +45,7 @@
 #include "core/input_helper.h"
 #endif
 
-#include "vgplfx/render.h"
+#include "lfx/render.h" // thirdparty/liblfx, shared by the gdextensions submodules
 
 #include "res/vgamepad_faces.gen.h"
 #include "res/vgamepad_glyphs.gen.h"
@@ -91,7 +91,7 @@ Ref<Image> VGamePadDesign::_load_embedded_image(const uint8_t *p_data, size_t p_
 Ref<ImageTexture> VGamePadDesign::_texture(const Ref<Image> &p_image) {
 	ERR_FAIL_COND_V(p_image.is_null(), Ref<ImageTexture>());
 	Ref<ImageTexture> texture = memnew(ImageTexture);
-	texture->create_from_image(p_image, Texture::FLAG_FILTER);
+	texture->create_from_image(p_image, Texture::FLAG_FILTER | Texture::FLAG_MIPMAPS); // smooth when drawn smaller
 	return texture;
 }
 
@@ -300,70 +300,127 @@ Ref<Image> VGamePadDesign::make_glyph_mask_image(const String &p_glyph) {
 	return image;
 }
 
-Vector<float> VGamePadDesign::_place_mask(const Ref<Image> &p_mask, ButtonStyle p_style, bool p_pressed, int p_size) const {
-	Vector<float> out;
-	ERR_FAIL_COND_V(p_mask.is_null() || p_size <= 0, out);
-	// Crop to the ink: the glyph is centred by what is drawn, not by its mask box.
+// Ink of a mask: every covered pixel (x0..x1) and the half-coverage extent (h*),
+// which is what reads as the glyph's edge, so that is what gets centred.
+struct _Ink {
+	int x0, y0, x1, y1;
+	int hx0, hy0, hx1, hy1;
+	bool empty() const { return x1 < x0; }
+	int width() const { return x1 - x0 + 1; }
+	int height() const { return y1 - y0 + 1; }
+};
+
+static _Ink _measure_ink(const Ref<Image> &p_mask) {
 	const int mw = p_mask->get_width(), mh = p_mask->get_height();
-	// (x0..x1: every covered pixel, kept; h*: the half-coverage extent, which is
-	// what reads as the glyph's edge, so that is what gets centred)
-	int x0 = mw, y0 = mh, x1 = -1, y1 = -1;
-	int hx0 = mw, hy0 = mh, hx1 = -1, hy1 = -1;
-	{
-		PoolByteArray::Read rd = p_mask->get_data().read();
-		for (int y = 0; y < mh; y++) {
-			for (int x = 0; x < mw; x++) {
-				const uint8_t v = rd[y * mw + x];
-				if (v) {
-					x0 = MIN(x0, x);
-					y0 = MIN(y0, y);
-					x1 = MAX(x1, x);
-					y1 = MAX(y1, y);
-				}
-				if (v >= 128) {
-					hx0 = MIN(hx0, x);
-					hy0 = MIN(hy0, y);
-					hx1 = MAX(hx1, x);
-					hy1 = MAX(hy1, y);
-				}
+	_Ink k = { mw, mh, -1, -1, mw, mh, -1, -1 };
+	PoolByteArray::Read rd = p_mask->get_data().read();
+	for (int y = 0; y < mh; y++) {
+		for (int x = 0; x < mw; x++) {
+			const uint8_t v = rd[y * mw + x];
+			if (v) {
+				k.x0 = MIN(k.x0, x);
+				k.y0 = MIN(k.y0, y);
+				k.x1 = MAX(k.x1, x);
+				k.y1 = MAX(k.y1, y);
+			}
+			if (v >= 128) {
+				k.hx0 = MIN(k.hx0, x);
+				k.hy0 = MIN(k.hy0, y);
+				k.hx1 = MAX(k.hx1, x);
+				k.hy1 = MAX(k.hy1, y);
 			}
 		}
 	}
-	if (x1 < x0) {
+	if (!k.empty() && k.hx1 < k.hx0) { // faint everywhere: centre what there is
+		k.hx0 = k.x0, k.hy0 = k.y0, k.hx1 = k.x1, k.hy1 = k.y1;
+	}
+	return k;
+}
+
+int VGamePadDesign::_extend_for(const Ref<Image> &p_mask, ButtonStyle p_style, int p_size) const {
+	if (label_fit != LABEL_FIT_STRETCH || p_mask.is_null() || p_size <= 0) {
+		return 0;
+	}
+	const _Ink k = _measure_ink(p_mask);
+	if (k.empty()) {
+		return 0;
+	}
+	// The label at its one size; whatever is wider than the round face allows
+	// becomes the straight middle of a pill.
+	const real_t r = get_face(p_style).radius * p_size;
+	const real_t scale = GLYPH_BOX * r * glyph_scale / GLYPH_SIZE;
+	const real_t over = k.width() * scale - GLYPH_MAX_WIDTH * r * glyph_scale;
+	return over > 0 ? (int)Math::ceil(over - 1e-4) : 0;
+}
+
+Ref<Image> VGamePadDesign::stretch_template(const Ref<Image> &p_template, real_t p_center_x, int p_extend) {
+	ERR_FAIL_COND_V(p_template.is_null() || p_template->empty(), p_template);
+	if (p_extend <= 0) {
+		return p_template;
+	}
+	Ref<Image> src = p_template->duplicate();
+	src->convert(Image::FORMAT_RGBA8);
+	const int w = src->get_width(), h = src->get_height();
+	// the column that holds the face centre is the one repeated
+	const int c = CLAMP((int)Math::floor(p_center_x), 0, w - 1);
+	const int nw = w + p_extend;
+	PoolByteArray data;
+	data.resize(nw * h * 4);
+	{
+		PoolByteArray::Read r = src->get_data().read();
+		PoolByteArray::Write o = data.write();
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < nw; x++) {
+				const int sx = x <= c ? x : (x <= c + p_extend ? c : x - p_extend);
+				memcpy(&o[(y * nw + x) * 4], &r[(y * w + sx) * 4], 4);
+			}
+		}
+	}
+	Ref<Image> out;
+	out.instance();
+	out->create(nw, h, false, Image::FORMAT_RGBA8, data);
+	return out;
+}
+
+Vector<float> VGamePadDesign::_place_mask(const Ref<Image> &p_mask, ButtonStyle p_style, bool p_pressed, int p_size, int p_extend) const {
+	Vector<float> out;
+	ERR_FAIL_COND_V(p_mask.is_null() || p_size <= 0, out);
+	// Crop to the ink: the glyph is centred by what is drawn, not by its mask box.
+	const _Ink k = _measure_ink(p_mask);
+	if (k.empty()) {
 		return out;
 	}
-	if (hx1 < hx0) { // faint everywhere: centre what there is
-		hx0 = x0, hy0 = y0, hx1 = x1, hy1 = y1;
-	}
-	const int iw = x1 - x0 + 1, ih = y1 - y0 + 1;
-	Ref<Image> m = p_mask->get_rect(Rect2(x0, y0, iw, ih));
+	const int iw = k.width(), ih = k.height();
+	Ref<Image> m = p_mask->get_rect(Rect2(k.x0, k.y0, iw, ih));
 
-	// Size: the mask box (one cap height for all labels) relative to the face;
-	// labels wider than GLYPH_MAX_WIDTH shrink.
+	// Size: the mask box (one cap height for all labels) relative to the face.
+	// A wider label has a pill (p_extend) or, with LABEL_FIT_SHRINK, shrinks.
 	const Face f = get_face(p_style, p_pressed);
 	const real_t r = f.radius * p_size;
 	real_t scale = GLYPH_BOX * r * glyph_scale / GLYPH_SIZE;
-	if (iw * scale > GLYPH_MAX_WIDTH * r * glyph_scale) {
-		scale = GLYPH_MAX_WIDTH * r * glyph_scale / iw;
+	if (iw * scale > GLYPH_MAX_WIDTH * r * glyph_scale + p_extend) {
+		scale = (GLYPH_MAX_WIDTH * r * glyph_scale + p_extend) / iw;
 	}
 	const int w = MAX(1, (int)Math::round(iw * scale));
 	const int h = MAX(1, (int)Math::round(ih * scale));
 	m->resize(w, h, Image::INTERPOLATE_LANCZOS);
 
-	// Sub-pixel placement: the centre of the half-coverage extent lands on the face centre.
+	// Sub-pixel placement: the centre of the half-coverage extent lands on the
+	// layout centre (the face centre; the middle of a pill's straight part).
 	const real_t sx = real_t(w) / iw, sy = real_t(h) / ih;
-	const real_t mid_x = ((hx0 + hx1 + 1) * 0.5 - x0) * sx;
-	const real_t mid_y = ((hy0 + hy1 + 1) * 0.5 - y0) * sy;
-	const real_t left = f.cx * p_size - mid_x;
+	const real_t mid_x = ((k.hx0 + k.hx1 + 1) * 0.5 - k.x0) * sx;
+	const real_t mid_y = ((k.hy0 + k.hy1 + 1) * 0.5 - k.y0) * sy;
+	const real_t left = f.cx * p_size + p_extend * 0.5 - mid_x;
 	const real_t top = f.cy * p_size + (p_pressed ? PRESS_SHIFT * r : 0) - mid_y;
-	out.resize(p_size * p_size);
+	const int ow = p_size + p_extend;
+	out.resize(ow * p_size);
 	float *o = out.ptrw();
-	memset(o, 0, sizeof(float) * p_size * p_size);
+	memset(o, 0, sizeof(float) * ow * p_size);
 	PoolByteArray::Read rd = m->get_data().read();
 	auto src = [&](int x, int y) -> float {
 		return (x < 0 || y < 0 || x >= w || y >= h) ? 0.0f : rd[y * w + x] / 255.0f;
 	};
-	const int bx0 = MAX(0, (int)Math::floor(left) - 1), bx1 = MIN(p_size - 1, (int)Math::ceil(left + w) + 1);
+	const int bx0 = MAX(0, (int)Math::floor(left) - 1), bx1 = MIN(ow - 1, (int)Math::ceil(left + w) + 1);
 	const int by0 = MAX(0, (int)Math::floor(top) - 1), by1 = MIN(p_size - 1, (int)Math::ceil(top + h) + 1);
 	for (int y = by0; y <= by1; y++) {
 		const real_t v = y - top; // source row (pixel centres align at integer + 0.5 on both sides)
@@ -375,7 +432,7 @@ Vector<float> VGamePadDesign::_place_mask(const Ref<Image> &p_mask, ButtonStyle 
 			const float fu = u - iu;
 			const float a = src(iu, iv) * (1 - fu) + src(iu + 1, iv) * fu;
 			const float b = src(iu, iv + 1) * (1 - fu) + src(iu + 1, iv + 1) * fu;
-			o[y * p_size + x] = a * (1 - fv) + b * fv;
+			o[y * ow + x] = a * (1 - fv) + b * fv;
 		}
 	}
 	return out;
@@ -386,38 +443,46 @@ Vector<float> VGamePadDesign::make_glyph_mask(const String &p_glyph, ButtonStyle
 	if (m.is_null()) {
 		return Vector<float>();
 	}
-	return _place_mask(m, p_style, p_pressed, p_size);
+	return _place_mask(m, p_style, p_pressed, p_size, _extend_for(m, p_style, p_size));
+}
+
+int VGamePadDesign::get_button_width(const String &p_glyph, ButtonStyle p_style, int p_size) const {
+	ERR_FAIL_INDEX_V(p_style, BUTTON_STYLE_MAX, 0);
+	if (p_size <= 0) {
+		p_size = get_button_template(p_style, false)->get_height(); // the template's own size
+	}
+	return p_size + _extend_for(make_glyph_mask_image(p_glyph), p_style, p_size);
 }
 
 // Compositing.
 
-static float _at(const Vector<float> &p_mask, int p_size, int p_x, int p_y) {
-	if (p_x < 0 || p_y < 0 || p_x >= p_size || p_y >= p_size) {
+static float _at(const Vector<float> &p_mask, int p_w, int p_h, int p_x, int p_y) {
+	if (p_x < 0 || p_y < 0 || p_x >= p_w || p_y >= p_h) {
 		return 0;
 	}
-	return p_mask[p_y * p_size + p_x];
+	return p_mask[p_y * p_w + p_x];
 }
 
-static Vector<float> _blur(const Vector<float> &p_mask, int p_size, int p_radius) {
+static Vector<float> _blur(const Vector<float> &p_mask, int p_w, int p_h, int p_radius) {
 	Vector<float> a = p_mask, b = p_mask;
 	const float n = 2 * p_radius + 1;
 	for (int pass = 0; pass < 2; pass++) {
-		for (int y = 0; y < p_size; y++) {
-			for (int x = 0; x < p_size; x++) {
+		for (int y = 0; y < p_h; y++) {
+			for (int x = 0; x < p_w; x++) {
 				float s = 0;
 				for (int k = -p_radius; k <= p_radius; k++) {
-					s += _at(a, p_size, x + k, y);
+					s += _at(a, p_w, p_h, x + k, y);
 				}
-				b.write[y * p_size + x] = s / n;
+				b.write[y * p_w + x] = s / n;
 			}
 		}
-		for (int y = 0; y < p_size; y++) {
-			for (int x = 0; x < p_size; x++) {
+		for (int y = 0; y < p_h; y++) {
+			for (int x = 0; x < p_w; x++) {
 				float s = 0;
 				for (int k = -p_radius; k <= p_radius; k++) {
-					s += _at(b, p_size, x, y + k);
+					s += _at(b, p_w, p_h, x, y + k);
 				}
-				a.write[y * p_size + x] = s / n;
+				a.write[y * p_w + x] = s / n;
 			}
 		}
 	}
@@ -426,10 +491,10 @@ static Vector<float> _blur(const Vector<float> &p_mask, int p_size, int p_radius
 
 // Paints p_color through p_mask shifted down by p_dy pixels.
 static void _paint(Image *p_image, const Vector<float> &p_mask, int p_dy, const Color &p_color) {
-	const int size = p_image->get_width();
-	for (int y = 0; y < size; y++) {
-		for (int x = 0; x < size; x++) {
-			const float a = _at(p_mask, size, x, y - p_dy) * p_color.a;
+	const int w = p_image->get_width(), h = p_image->get_height();
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			const float a = _at(p_mask, w, h, x, y - p_dy) * p_color.a;
 			if (a <= 0) {
 				continue;
 			}
@@ -444,25 +509,25 @@ static void _paint(Image *p_image, const Vector<float> &p_mask, int p_dy, const 
 // liblfx looks. Effect sizes are given for a 40 px face radius and scaled
 // (Photoshop's Scale Effects) to the button being made.
 
-static vgplfx::RGB _rgb(const Color &p_c) {
-	vgplfx::RGB c;
+static lfx::RGB _rgb(const Color &p_c) {
+	lfx::RGB c;
 	c.r = p_c.r;
 	c.g = p_c.g;
 	c.b = p_c.b;
 	return c;
 }
 
-static vgplfx::Effect _overlay(const Color &p_color) {
-	vgplfx::Effect e;
-	e.type = vgplfx::EffectType::ColorOverlay;
+static lfx::Effect _overlay(const Color &p_color) {
+	lfx::Effect e;
+	e.type = lfx::EffectType::ColorOverlay;
 	e.color = _rgb(p_color);
 	return e;
 }
 
-static vgplfx::Effect _drop_shadow(float p_distance, float p_size, float p_opacity) {
-	vgplfx::Effect e;
-	e.type = vgplfx::EffectType::DropShadow;
-	e.mode = vgplfx::BlendMode::Multiply;
+static lfx::Effect _drop_shadow(float p_distance, float p_size, float p_opacity) {
+	lfx::Effect e;
+	e.type = lfx::EffectType::DropShadow;
+	e.mode = lfx::BlendMode::Multiply;
 	e.angle = 90;
 	e.distance = p_distance;
 	e.size = p_size;
@@ -470,98 +535,98 @@ static vgplfx::Effect _drop_shadow(float p_distance, float p_size, float p_opaci
 	return e;
 }
 
-static vgplfx::Effect _stroke(float p_size, const Color &p_color, float p_opacity) {
-	vgplfx::Effect e;
-	e.type = vgplfx::EffectType::Stroke;
-	e.position = vgplfx::Effect::StrokePosition::Outside;
+static lfx::Effect _stroke(float p_size, const Color &p_color, float p_opacity) {
+	lfx::Effect e;
+	e.type = lfx::EffectType::Stroke;
+	e.position = lfx::Effect::StrokePosition::Outside;
 	e.size = p_size;
 	e.opacity = p_opacity;
-	e.fill.type = vgplfx::Paint::Type::Color;
+	e.fill.type = lfx::Paint::Type::Color;
 	e.fill.color = _rgb(p_color);
 	return e;
 }
 
-static vgplfx::Effect _bevel(vgplfx::Effect::BevelTechnique p_technique, float p_size, float p_depth, bool p_down) {
-	vgplfx::Effect e;
-	e.type = vgplfx::EffectType::BevelEmboss;
-	e.bevel_style = vgplfx::Effect::BevelStyle::InnerBevel;
+static lfx::Effect _bevel(lfx::Effect::BevelTechnique p_technique, float p_size, float p_depth, bool p_down) {
+	lfx::Effect e;
+	e.type = lfx::EffectType::BevelEmboss;
+	e.bevel_style = lfx::Effect::BevelStyle::InnerBevel;
 	e.technique = p_technique;
 	e.size = p_size;
 	e.depth = p_depth;
 	e.direction_down = p_down;
 	e.angle = 110;
 	e.altitude = 35;
-	e.highlight.mode = vgplfx::BlendMode::Screen;
+	e.highlight.mode = lfx::BlendMode::Screen;
 	e.highlight.color = _rgb(Color(1, 1, 1));
 	e.highlight.opacity = 0.75;
-	e.shadow.mode = vgplfx::BlendMode::Multiply;
+	e.shadow.mode = lfx::BlendMode::Multiply;
 	e.shadow.color = _rgb(Color(0, 0, 0));
 	e.shadow.opacity = 0.6;
 	return e;
 }
 
-static vgplfx::Style _lfx_style(VGamePadDesign::GlyphEffect p_effect, const Color &p_face, const Color &p_custom) {
+static lfx::Style _lfx_style(VGamePadDesign::GlyphEffect p_effect, const Color &p_face, const Color &p_custom) {
 	const bool custom = p_custom.a > 0;
-	vgplfx::Style st;
+	lfx::Style st;
 	switch (p_effect) {
 		case VGamePadDesign::GLYPH_BEVEL: {
 			st.effects.push_back(_drop_shadow(2, 3, 0.55));
 			st.effects.push_back(_overlay(custom ? p_custom : Color(0.95, 0.95, 0.95)));
-			st.effects.push_back(_bevel(vgplfx::Effect::BevelTechnique::Smooth, 3, 1.6, false));
+			st.effects.push_back(_bevel(lfx::Effect::BevelTechnique::Smooth, 3, 1.6, false));
 		} break;
 		case VGamePadDesign::GLYPH_NEON: {
 			const Color glow = custom ? p_custom : Color(0.35, 0.85, 1.0);
-			vgplfx::Effect outer;
-			outer.type = vgplfx::EffectType::OuterGlow;
-			outer.mode = vgplfx::BlendMode::Screen;
+			lfx::Effect outer;
+			outer.type = lfx::EffectType::OuterGlow;
+			outer.mode = lfx::BlendMode::Screen;
 			outer.size = 7;
 			outer.spread = 0.1f;
 			outer.opacity = 0.95;
-			outer.fill.type = vgplfx::Paint::Type::Color;
+			outer.fill.type = lfx::Paint::Type::Color;
 			outer.fill.color = _rgb(glow);
 			st.effects.push_back(outer);
 			st.effects.push_back(_overlay(glow.linear_interpolate(Color(1, 1, 1), 0.8)));
-			vgplfx::Effect inner;
-			inner.type = vgplfx::EffectType::InnerGlow;
+			lfx::Effect inner;
+			inner.type = lfx::EffectType::InnerGlow;
 			inner.size = 2.5;
 			inner.opacity = 0.8;
-			inner.fill.type = vgplfx::Paint::Type::Color;
+			inner.fill.type = lfx::Paint::Type::Color;
 			inner.fill.color = _rgb(glow);
 			st.effects.push_back(inner);
 		} break;
 		case VGamePadDesign::GLYPH_GOLD: {
 			st.effects.push_back(_drop_shadow(2, 2.5, 0.6));
-			auto g = std::make_shared<vgplfx::Gradient>();
+			auto g = std::make_shared<lfx::Gradient>();
 			const Color stops[] = { Color(0.55, 0.36, 0.08), Color(1.0, 0.86, 0.42), Color(0.80, 0.56, 0.16), Color(1.0, 0.93, 0.62) };
 			for (int i = 0; i < 4; i++) {
-				vgplfx::Gradient::ColorStop c;
+				lfx::Gradient::ColorStop c;
 				c.at = i / 3.0f;
 				c.color = _rgb(stops[i]);
 				g->color_stops.push_back(c);
 			}
-			vgplfx::Gradient::AlphaStop a0, a1;
+			lfx::Gradient::AlphaStop a0, a1;
 			a1.at = 1;
 			g->alpha_stops.push_back(a0);
 			g->alpha_stops.push_back(a1);
-			vgplfx::Effect go;
-			go.type = vgplfx::EffectType::GradientOverlay;
+			lfx::Effect go;
+			go.type = lfx::EffectType::GradientOverlay;
 			go.gradient.gradient = g;
 			go.gradient.angle = 90;
 			st.effects.push_back(go);
-			st.effects.push_back(_bevel(vgplfx::Effect::BevelTechnique::ChiselSoft, 2.5, 2.0, false));
+			st.effects.push_back(_bevel(lfx::Effect::BevelTechnique::ChiselSoft, 2.5, 2.0, false));
 			st.effects.push_back(_stroke(1, Color(0.30, 0.18, 0.03), 0.9));
 		} break;
 		case VGamePadDesign::GLYPH_CARVED: {
 			st.effects.push_back(_overlay(custom ? p_custom : Color(p_face.r * 0.5, p_face.g * 0.5, p_face.b * 0.5)));
-			vgplfx::Effect is;
-			is.type = vgplfx::EffectType::InnerShadow;
-			is.mode = vgplfx::BlendMode::Multiply;
+			lfx::Effect is;
+			is.type = lfx::EffectType::InnerShadow;
+			is.mode = lfx::BlendMode::Multiply;
 			is.angle = 90;
 			is.distance = 2.5;
 			is.size = 3;
 			is.opacity = 0.85;
 			st.effects.push_back(is);
-			st.effects.push_back(_bevel(vgplfx::Effect::BevelTechnique::Smooth, 2, 1.0, true));
+			st.effects.push_back(_bevel(lfx::Effect::BevelTechnique::Smooth, 2, 1.0, true));
 		} break;
 		default: { // GLYPH_OUTLINE
 			st.effects.push_back(_drop_shadow(1.5, 2.5, 0.5));
@@ -573,27 +638,27 @@ static vgplfx::Style _lfx_style(VGamePadDesign::GlyphEffect p_effect, const Colo
 }
 
 void VGamePadDesign::_composite_lfx(Image *p_image, const Vector<float> &p_mask, const Color &p_face, real_t p_face_radius) const {
-	const int size = p_image->get_width();
-	vgplfx::Raster raster;
-	raster.canvas = vgplfx::Rect{ 0, 0, size, size };
-	raster.coverage = vgplfx::ImageF(size, size);
-	raster.content = vgplfx::ImageRGBA(size, size);
-	for (int i = 0; i < size * size; i++) {
+	const int w = p_image->get_width(), h = p_image->get_height();
+	lfx::Raster raster;
+	raster.canvas = lfx::Rect{ 0, 0, w, h };
+	raster.coverage = lfx::ImageF(w, h);
+	raster.content = lfx::ImageRGBA(w, h);
+	for (int i = 0; i < w * h; i++) {
 		raster.coverage.v[i] = p_mask[i];
-		vgplfx::Pixel &px = raster.content.px[i];
+		lfx::Pixel &px = raster.content.px[i];
 		px.r = px.g = px.b = 1;
 		px.a = p_mask[i];
 	}
-	vgplfx::Style style = _lfx_style(glyph_effect, p_face, glyph_color);
-	vgplfx::scale_effects(style, MAX(0.25f, (float)(p_face_radius / 40.0)));
-	vgplfx::RenderOptions opt;
-	vgplfx::ImageRGBA out;
-	const vgplfx::Status status = vgplfx::render(style, raster, opt, out);
-	ERR_FAIL_COND_MSG(!status.ok || out.w != size || out.h != size, String("VGamePadDesign: lfx render failed: ") + status.message.c_str());
+	lfx::Style style = _lfx_style(glyph_effect, p_face, glyph_color);
+	lfx::scale_effects(style, MAX(0.25f, (float)(p_face_radius / 40.0)));
+	lfx::RenderOptions opt;
+	lfx::ImageRGBA out;
+	const lfx::Status status = lfx::render(style, raster, opt, out);
+	ERR_FAIL_COND_MSG(!status.ok || out.w != w || out.h != h, String("VGamePadDesign: lfx render failed: ") + status.message.c_str());
 	// The rendered layer (straight alpha) goes over the template.
-	for (int y = 0; y < size; y++) {
-		for (int x = 0; x < size; x++) {
-			const vgplfx::Pixel &s = out.at(x, y);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			const lfx::Pixel &s = out.at(x, y);
 			if (s.a <= 0) {
 				continue;
 			}
@@ -608,8 +673,8 @@ void VGamePadDesign::_composite_lfx(Image *p_image, const Vector<float> &p_mask,
 
 Ref<Image> VGamePadDesign::_composite(const Ref<Image> &p_template, const Vector<float> &p_mask, ButtonStyle p_style) const {
 	Ref<Image> image = p_template;
-	const int size = image->get_width();
-	if (p_mask.size() != size * size) {
+	const int size = image->get_height(); // the template's; a pill is wider
+	if (p_mask.size() != image->get_width() * size) {
 		return image;
 	}
 	// Face colour: average of a small patch at the centre of the template.
@@ -637,7 +702,7 @@ Ref<Image> VGamePadDesign::_composite(const Ref<Image> &p_template, const Vector
 			_paint(image.ptr(), p_mask, 0, custom ? glyph_color : face.linear_interpolate(Color(1, 1, 1), 0.65));
 		} break;
 		case GLYPH_PRINTED: {
-			_paint(image.ptr(), _blur(p_mask, size, u), u, Color(0, 0, 0, 0.6));
+			_paint(image.ptr(), _blur(p_mask, image->get_width(), size, u), u, Color(0, 0, 0, 0.6));
 			_paint(image.ptr(), p_mask, 0, custom ? glyph_color : Color(0.97, 0.97, 0.97));
 		} break;
 		default: {
@@ -648,10 +713,136 @@ Ref<Image> VGamePadDesign::_composite(const Ref<Image> &p_template, const Vector
 	return image;
 }
 
+// Debug overlays.
+
+static void _blend_px(Image *p_image, int p_x, int p_y, const Color &p_color, float p_a) {
+	if (p_x < 0 || p_y < 0 || p_x >= p_image->get_width() || p_y >= p_image->get_height() || p_a <= 0) {
+		return;
+	}
+	const Color d = p_image->get_pixel(p_x, p_y);
+	const float a = MIN(1.0f, p_a * p_color.a);
+	Color c = d.linear_interpolate(Color(p_color.r, p_color.g, p_color.b), a);
+	c.a = MAX(d.a, a);
+	p_image->set_pixel(p_x, p_y, c);
+}
+
+// A 1 px line centred on x = p_x (sub-pixel: split over the two columns it covers).
+static void _vline(Image *p_image, real_t p_x, real_t p_y0, real_t p_y1, const Color &p_color) {
+	const int i = (int)Math::floor(p_x - 0.5);
+	const float f = (p_x - 0.5) - i; // part of the line in column i + 1
+	for (int y = MAX(0, (int)Math::floor(p_y0)); y < MIN(p_image->get_height(), (int)Math::ceil(p_y1)); y++) {
+		_blend_px(p_image, i, y, p_color, 1 - f);
+		_blend_px(p_image, i + 1, y, p_color, f);
+	}
+}
+
+static void _hline(Image *p_image, real_t p_y, real_t p_x0, real_t p_x1, const Color &p_color) {
+	const int i = (int)Math::floor(p_y - 0.5);
+	const float f = (p_y - 0.5) - i;
+	for (int x = MAX(0, (int)Math::floor(p_x0)); x < MIN(p_image->get_width(), (int)Math::ceil(p_x1)); x++) {
+		_blend_px(p_image, x, i, p_color, 1 - f);
+		_blend_px(p_image, x, i + 1, p_color, f);
+	}
+}
+
+// Where a coverage profile first / last crosses 0.5, interpolated between pixel centres.
+static bool _half_edges(const Vector<float> &p_profile, real_t &r_lo, real_t &r_hi) {
+	const int n = p_profile.size();
+	int a = -1, b = -1;
+	for (int i = 0; i < n; i++) {
+		if (p_profile[i] >= 0.5) {
+			a = a < 0 ? i : a;
+			b = i;
+		}
+	}
+	if (a < 0) {
+		return false;
+	}
+	const float pa = a > 0 ? p_profile[a - 1] : 0, pb = b < n - 1 ? p_profile[b + 1] : 0;
+	r_lo = a + 0.5 - (p_profile[a] - 0.5) / MAX(1e-4f, p_profile[a] - pa);
+	r_hi = b + 0.5 + (p_profile[b] - 0.5) / MAX(1e-4f, p_profile[b] - pb);
+	return true;
+}
+
+void VGamePadDesign::_draw_debug(Image *p_image, const Vector<float> &p_mask, ButtonStyle p_style, bool p_pressed, int p_extend) const {
+	const int w = p_image->get_width(), h = p_image->get_height();
+	const Face f = get_face(p_style, p_pressed);
+	const real_t r = f.radius * h;
+	const real_t fx = f.cx * h, fy = f.cy * h; // the face (left end of a pill)
+	const real_t cx = fx + p_extend * 0.5, cy = fy + (p_pressed ? PRESS_SHIFT * r : 0); // where labels are centred
+	p_image->lock();
+	if (debug_draw & DEBUG_FACE) {
+		const Color green(0.1, 1, 0.3, 0.8);
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				const real_t px = x + 0.5, py = y + 0.5;
+				const real_t sx = CLAMP(px, fx, fx + p_extend); // nearest point of the pill's spine
+				const real_t d = Math::sqrt((px - sx) * (px - sx) + (py - fy) * (py - fy));
+				_blend_px(p_image, x, y, green, 1 - Math::abs(d - r));
+			}
+		}
+	}
+	if (debug_draw & DEBUG_GRID) {
+		const Color yellow(1, 0.9, 0.1, 0.4);
+		const real_t step = r / 4;
+		for (int k = 1; k <= 4; k++) {
+			for (int sgn = -1; sgn <= 1; sgn += 2) {
+				_vline(p_image, cx + sgn * (k * step + p_extend * 0.5), cy - r, cy + r, yellow);
+				_hline(p_image, cy + sgn * k * step, cx - r - p_extend * 0.5, cx + r + p_extend * 0.5, yellow);
+			}
+		}
+	}
+	if (debug_draw & DEBUG_CENTER) {
+		const Color magenta(1, 0.1, 1, 0.95);
+		_vline(p_image, cx, cy - r, cy + r, magenta);
+		_hline(p_image, cy, cx - r - p_extend * 0.5, cx + r + p_extend * 0.5, magenta);
+	}
+	if ((debug_draw & DEBUG_LABEL_BOX) && p_mask.size() == w * h) {
+		Vector<float> cols, rows;
+		cols.resize(w);
+		rows.resize(h);
+		for (int i = 0; i < w; i++) {
+			cols.write[i] = 0;
+		}
+		for (int i = 0; i < h; i++) {
+			rows.write[i] = 0;
+		}
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				const float v = p_mask[y * w + x];
+				cols.write[x] = MAX(cols[x], v);
+				rows.write[y] = MAX(rows[y], v);
+			}
+		}
+		real_t x0, x1, y0, y1;
+		if (_half_edges(cols, x0, x1) && _half_edges(rows, y0, y1)) {
+			const Color cyan(0.1, 0.95, 1, 0.95);
+			_vline(p_image, x0, y0, y1, cyan);
+			_vline(p_image, x1, y0, y1, cyan);
+			_hline(p_image, y0, x0, x1, cyan);
+			_hline(p_image, y1, x0, x1, cyan);
+		}
+	}
+	p_image->unlock();
+}
+
 Ref<Image> VGamePadDesign::make_button_image(const String &p_glyph, ButtonStyle p_style, bool p_pressed, int p_size) const {
 	Ref<Image> image = _template_image(p_style, p_pressed, p_size);
 	ERR_FAIL_COND_V(image.is_null(), image);
-	return _composite(image, make_glyph_mask(p_glyph, p_style, p_pressed, image->get_width()), p_style);
+	const int size = image->get_height();
+	Ref<Image> label = make_glyph_mask_image(p_glyph);
+	Vector<float> mask;
+	int extend = 0;
+	if (label.is_valid()) {
+		extend = _extend_for(label, p_style, size);
+		image = stretch_template(image, get_face(p_style, p_pressed).cx * size, extend);
+		mask = _place_mask(label, p_style, p_pressed, size, extend);
+	}
+	image = _composite(image, mask, p_style);
+	if (debug_draw) {
+		_draw_debug(image.ptr(), mask, p_style, p_pressed, extend);
+	}
+	return image;
 }
 
 Ref<Image> VGamePadDesign::make_icon_button_image(const Ref<Image> &p_icon, ButtonStyle p_style, bool p_pressed, int p_size) const {
@@ -686,7 +877,12 @@ Ref<Image> VGamePadDesign::make_icon_button_image(const Ref<Image> &p_icon, Butt
 	boxed->create(box, box, false, Image::FORMAT_L8);
 	boxed->blit_rect(mask, Rect2(Vector2(), mask->get_size()), Vector2((box - mask->get_width()) / 2, (box - mask->get_height()) / 2));
 	boxed->resize(GLYPH_SIZE, GLYPH_SIZE, Image::INTERPOLATE_LANCZOS);
-	return _composite(image, _place_mask(boxed, p_style, p_pressed, image->get_width()), p_style);
+	const Vector<float> coverage = _place_mask(boxed, p_style, p_pressed, image->get_width(), 0);
+	image = _composite(image, coverage, p_style);
+	if (debug_draw) {
+		_draw_debug(image.ptr(), coverage, p_style, p_pressed, 0);
+	}
+	return image;
 }
 
 String VGamePadDesign::_key(const String &p_what, ButtonStyle p_style, bool p_pressed, int p_size) const {
@@ -772,6 +968,28 @@ void VGamePadDesign::set_glyph_scale(real_t p_scale) {
 
 real_t VGamePadDesign::get_glyph_scale() const {
 	return glyph_scale;
+}
+
+void VGamePadDesign::set_label_fit(LabelFit p_fit) {
+	if (label_fit != p_fit) {
+		label_fit = p_fit;
+		_clear_cache();
+	}
+}
+
+VGamePadDesign::LabelFit VGamePadDesign::get_label_fit() const {
+	return label_fit;
+}
+
+void VGamePadDesign::set_debug_draw(int p_flags) {
+	if (debug_draw != p_flags) {
+		debug_draw = p_flags;
+		_clear_cache();
+	}
+}
+
+int VGamePadDesign::get_debug_draw() const {
+	return debug_draw;
 }
 
 void VGamePadDesign::apply_to(Node *p_joystick, const Vector2 &p_sizes) {
@@ -876,6 +1094,11 @@ void VGamePadDesign::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_glyph_color"), &VGamePadDesign::get_glyph_color);
 	ClassDB::bind_method(D_METHOD("set_glyph_scale", "scale"), &VGamePadDesign::set_glyph_scale);
 	ClassDB::bind_method(D_METHOD("get_glyph_scale"), &VGamePadDesign::get_glyph_scale);
+	ClassDB::bind_method(D_METHOD("set_label_fit", "fit"), &VGamePadDesign::set_label_fit);
+	ClassDB::bind_method(D_METHOD("get_label_fit"), &VGamePadDesign::get_label_fit);
+	ClassDB::bind_method(D_METHOD("set_debug_draw", "flags"), &VGamePadDesign::set_debug_draw);
+	ClassDB::bind_method(D_METHOD("get_debug_draw"), &VGamePadDesign::get_debug_draw);
+	ClassDB::bind_method(D_METHOD("get_button_width", "glyph", "style", "size"), &VGamePadDesign::get_button_width, DEFVAL(BUTTON_STYLE_1), DEFVAL(0));
 
 	ClassDB::bind_method(D_METHOD("apply_to", "virtual_joystick", "sizes"), &VGamePadDesign::apply_to, DEFVAL(Vector2(-1, -1)));
 	ClassDB::bind_method(D_METHOD("setup_button", "button", "glyph", "style", "size"), &VGamePadDesign::setup_button, DEFVAL(BUTTON_STYLE_1), DEFVAL(0));
@@ -890,6 +1113,8 @@ void VGamePadDesign::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "glyph_effect", PROPERTY_HINT_ENUM, "Engraved,Embossed,Printed,Bevel,Neon,Gold,Carved,Outline"), "set_glyph_effect", "get_glyph_effect");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "glyph_color"), "set_glyph_color", "get_glyph_color");
 	ADD_PROPERTY(PropertyInfo(Variant::REAL, "glyph_scale", PROPERTY_HINT_RANGE, "0.1,2,0.01"), "set_glyph_scale", "get_glyph_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "label_fit", PROPERTY_HINT_ENUM, "Stretch,Shrink"), "set_label_fit", "get_label_fit");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "debug_draw", PROPERTY_HINT_FLAGS, "Label Box,Center,Grid,Face"), "set_debug_draw", "get_debug_draw");
 
 	BIND_ENUM_CONSTANT(DESIGN_SET1);
 	BIND_ENUM_CONSTANT(BUTTON_STYLE_1);
@@ -902,6 +1127,13 @@ void VGamePadDesign::_bind_methods() {
 	BIND_ENUM_CONSTANT(GLYPH_GOLD);
 	BIND_ENUM_CONSTANT(GLYPH_CARVED);
 	BIND_ENUM_CONSTANT(GLYPH_OUTLINE);
+	BIND_ENUM_CONSTANT(LABEL_FIT_STRETCH);
+	BIND_ENUM_CONSTANT(LABEL_FIT_SHRINK);
+	BIND_ENUM_CONSTANT(DEBUG_NONE);
+	BIND_ENUM_CONSTANT(DEBUG_LABEL_BOX);
+	BIND_ENUM_CONSTANT(DEBUG_CENTER);
+	BIND_ENUM_CONSTANT(DEBUG_GRID);
+	BIND_ENUM_CONSTANT(DEBUG_FACE);
 	BIND_ENUM_CONSTANT(DPAD_NONE);
 	BIND_ENUM_CONSTANT(DPAD_UP);
 	BIND_ENUM_CONSTANT(DPAD_DOWN);
@@ -918,6 +1150,8 @@ VGamePadDesign::VGamePadDesign() {
 	glyph_effect = GLYPH_PRINTED;
 	glyph_color = Color(0, 0, 0, 0);
 	glyph_scale = 1;
+	label_fit = LABEL_FIT_STRETCH;
+	debug_draw = DEBUG_NONE;
 }
 
 // VGamePadAutoHide
@@ -1155,6 +1389,30 @@ TEST_SUITE("vgamepaddesign") {
 		CHECK(d->get_joystick_back() == d->get_joystick_back()); // cached
 	}
 
+	TEST_CASE("[VGamePadDesign] word masks share the letters' cap height") {
+		// Regression: the generator shrank labels wider than 90% of the box (LB, START...).
+		auto ink_h = [](const Ref<Image> &m) {
+			PoolByteArray::Read r = m->get_data().read();
+			int y0 = m->get_height(), y1 = -1;
+			for (int y = 0; y < m->get_height(); y++) {
+				for (int x = 0; x < m->get_width(); x++) {
+					if (r[y * m->get_width() + x] >= 128) {
+						y0 = MIN(y0, y);
+						y1 = MAX(y1, y);
+					}
+				}
+			}
+			return y1 - y0 + 1;
+		};
+		const int h = ink_h(VGamePadDesign::get_glyph_mask("H"));
+		for (const char *n : { "LB", "RT", "ZL", "START", "SELECT", "OPTIONS", "HOME", "MENU", "JUMP", "FIRE" }) {
+			Ref<Image> m = VGamePadDesign::get_glyph_mask(n);
+			REQUIRE_MESSAGE(m.is_valid(), n);
+			CHECK_MESSAGE(Math::abs(ink_h(m) - h) <= 2 + h * 0.01, n << " " << ink_h(m) << " vs H " << h); // no shrink (round letters overshoot ~1 px)
+		}
+		CHECK(VGamePadDesign::get_glyph_mask("OPTIONS")->get_width() > VGamePadDesign::get_glyph_mask("START")->get_width());
+	}
+
 	TEST_CASE("[VGamePadDesign] glyph mask table") {
 		const PoolStringArray names = VGamePadDesign::get_glyph_names();
 		CHECK(names.size() >= 73);
@@ -1163,7 +1421,7 @@ TEST_SUITE("vgamepaddesign") {
 		for (const char *n : expected) {
 			Ref<Image> m = VGamePadDesign::get_glyph_mask(n);
 			REQUIRE_MESSAGE(m.is_valid(), n);
-			CHECK(m->get_width() == 128);
+			CHECK(m->get_width() >= 128); // long labels keep their cap height: wider masks
 			CHECK(m->get_height() == 128);
 			CHECK(m->get_format() == Image::FORMAT_L8);
 			CHECK(m->detect_alpha() == Image::ALPHA_NONE);
@@ -1172,7 +1430,7 @@ TEST_SUITE("vgamepaddesign") {
 	}
 
 	TEST_CASE("[VGamePadDesign] labels: exact, upper-cased, composed, empty") {
-		CHECK(VGamePadDesign::make_glyph_mask_image("lb")->get_width() == 128); // exact "LB"
+		CHECK(VGamePadDesign::make_glyph_mask_image("lb")->get_width() == VGamePadDesign::get_glyph_mask("LB")->get_width()); // exact "LB"
 		Ref<Image> ab = VGamePadDesign::make_glyph_mask_image("AB");
 		REQUIRE(ab.is_valid());
 		CHECK(ab->get_height() == 128);
@@ -1213,16 +1471,19 @@ TEST_SUITE("vgamepaddesign") {
 			for (int size : { 83, 200 }) {
 				for (int pr = 0; pr < 2; pr++) {
 					const VGamePadDesign::Face f = VGamePadDesign::get_face(style, pr);
-					const real_t tx = f.cx * size;
-					const real_t ty = f.cy * size + (pr ? 0.03 * f.radius * size : 0);
 					for (const char *g : glyphs) {
+						const int bw = d->get_button_width(g, style, size);
+						const int extend = bw - size; // a pill's straight part
+						const real_t fx = f.cx * size; // left end of the face
+						const real_t tx = fx + extend * 0.5;
+						const real_t ty = f.cy * size + (pr ? 0.03 * f.radius * size : 0);
 						const Vector<float> m = d->make_glyph_mask(g, style, pr, size);
-						REQUIRE(m.size() == size * size);
+						REQUIRE(m.size() == bw * size);
 						// coverage-weighted extent: the ink box with anti-aliased edges counted fractionally
 						double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
 						for (int y = 0; y < size; y++) {
-							for (int x = 0; x < size; x++) {
-								const float v = m[y * size + x];
+							for (int x = 0; x < bw; x++) {
+								const float v = m[y * bw + x];
 								if (v >= 0.5) {
 									x0 = MIN(x0, (double)x);
 									x1 = MAX(x1, (double)x + 1);
@@ -1234,12 +1495,14 @@ TEST_SUITE("vgamepaddesign") {
 						const double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
 						CHECK_MESSAGE(Math::abs(cx - tx) <= 0.75, std::string(g) << " style " << s << " size " << size << " pressed " << pr << " dx " << (cx - tx));
 						CHECK_MESSAGE(Math::abs(cy - ty) <= 0.75, std::string(g) << " style " << s << " size " << size << " pressed " << pr << " dy " << (cy - ty));
-						// ink stays inside the face
+						// ink stays inside the face (a stadium for a pill)
 						for (int y = 0; y < size; y++) {
-							for (int x = 0; x < size; x++) {
-								if (m[y * size + x] > 0.02 && Vector2(x + 0.5, y + 0.5).distance_to(Vector2(tx, ty)) >= f.radius * size) {
+							for (int x = 0; x < bw; x++) {
+								const real_t sx = CLAMP(x + 0.5, fx, fx + extend);
+								if (m[y * bw + x] > 0.02 && Vector2(x + 0.5, y + 0.5).distance_to(Vector2(sx, ty)) >= f.radius * size) {
 									FAIL_CHECK(g << " leaves the face at " << x << "," << y);
-									x = y = size; // one report per glyph
+									x = bw;
+									y = size; // one report per glyph
 								}
 							}
 						}
@@ -1247,6 +1510,145 @@ TEST_SUITE("vgamepaddesign") {
 				}
 			}
 		}
+	}
+
+	TEST_CASE("[VGamePadDesign] one label size: long labels get a pill, not smaller letters") {
+		// Regression: START / SELECT / JUMP were shrunk to fit the round face, so
+		// their letters were smaller than A or LB on the same button.
+		Ref<VGamePadDesign> d = memnew(VGamePadDesign);
+		// letter height of the half-coverage ink, in px (O / S / C overshoot the cap line ~1 px each way)
+		auto cap = [&](const char *g, VGamePadDesign::ButtonStyle st, int size) {
+			const Vector<float> m = d->make_glyph_mask(g, st, false, size);
+			const int bw = d->get_button_width(g, st, size);
+			int y0 = size, y1 = -1;
+			for (int y = 0; y < size; y++) {
+				for (int x = 0; x < bw; x++) {
+					if (m[y * bw + x] >= 0.5) {
+						y0 = MIN(y0, y);
+						y1 = MAX(y1, y);
+					}
+				}
+			}
+			return y1 - y0 + 1;
+		};
+		for (int s = 0; s < VGamePadDesign::BUTTON_STYLE_MAX; s++) {
+			const VGamePadDesign::ButtonStyle st = VGamePadDesign::ButtonStyle(s);
+			for (int size : { 83, 128, 256 }) {
+				const int a = cap("A", st, size);
+				for (const char *g : { "LB", "ZR", "START", "SELECT", "JUMP", "OPTIONS", "FIRE IT" }) {
+					CHECK_MESSAGE(Math::abs(cap(g, st, size) - a) <= 2 + a * 0.01, g << " style " << s << " size " << size << " cap " << cap(g, st, size) << " vs A " << a);
+				}
+				// short labels and symbols stay round
+				for (const char *g : { "A", "B", "LB", "RT", "#cross", "#triangle", "#menu" }) {
+					CHECK_MESSAGE(d->get_button_width(g, st, size) == size, g);
+				}
+				// long ones are pills, wider as the label grows
+				CHECK(d->get_button_width("START", st, size) > size);
+				CHECK(d->get_button_width("SELECT", st, size) > d->get_button_width("START", st, size));
+				CHECK(d->make_button_image("START", st, false, size)->get_width() == d->get_button_width("START", st, size));
+				CHECK(d->make_button_image("START", st, true, size)->get_width() == d->get_button_width("START", st, size)); // both states alike
+				CHECK(d->make_button_image("START", st, false, size)->get_height() == size);
+			}
+		}
+		CHECK(d->get_button_width("") == 83);
+		CHECK(d->get_button_width("START", VGamePadDesign::BUTTON_STYLE_2) == d->make_button_image("START", VGamePadDesign::BUTTON_STYLE_2)->get_width());
+		CHECK(d->get_button("SELECT", VGamePadDesign::BUTTON_STYLE_2, false, 96)->get_width() == d->get_button_width("SELECT", VGamePadDesign::BUTTON_STYLE_2, 96));
+
+		// LABEL_FIT_SHRINK: the old round buttons
+		d->set_label_fit(VGamePadDesign::LABEL_FIT_SHRINK);
+		CHECK(d->get_button_width("SELECT", VGamePadDesign::BUTTON_STYLE_2, 128) == 128);
+		CHECK(d->make_button_image("SELECT", VGamePadDesign::BUTTON_STYLE_2, false, 128)->get_width() == 128);
+		CHECK(cap("SELECT", VGamePadDesign::BUTTON_STYLE_2, 128) < cap("A", VGamePadDesign::BUTTON_STYLE_2, 128) - 2);
+	}
+
+	TEST_CASE("[VGamePadDesign] a pill is the template cut at the face centre, centre column repeated") {
+		Ref<VGamePadDesign> d = memnew(VGamePadDesign);
+		Ref<Image> t = d->get_button_template(VGamePadDesign::BUTTON_STYLE_2, false)->get_data();
+		t->convert(Image::FORMAT_RGBA8);
+		const real_t cx = VGamePadDesign::get_face(VGamePadDesign::BUTTON_STYLE_2).cx * 256;
+		const int c = (int)Math::floor(cx);
+		Ref<Image> p = VGamePadDesign::stretch_template(t, cx, 40);
+		REQUIRE(p->get_width() == 296);
+		REQUIRE(p->get_height() == 256);
+		t->lock();
+		p->lock();
+		int bad = 0;
+		for (int y = 0; y < 256; y += 3) {
+			for (int x = 0; x <= c; x++) {
+				bad += p->get_pixel(x, y) != t->get_pixel(x, y); // left half as it was
+			}
+			for (int x = c; x <= c + 40; x++) {
+				bad += p->get_pixel(x, y) != t->get_pixel(c, y); // the centre column, repeated
+			}
+			for (int x = c + 1; x < 256; x++) {
+				bad += p->get_pixel(x + 40, y) != t->get_pixel(x, y); // right half, moved
+			}
+		}
+		p->unlock();
+		t->unlock();
+		CHECK(bad == 0);
+		CHECK(VGamePadDesign::stretch_template(t, cx, 0) == t); // nothing to stretch: the same image
+	}
+
+	TEST_CASE("[VGamePadDesign] debug overlays: label box, centre, grid, face") {
+		Ref<VGamePadDesign> d = memnew(VGamePadDesign);
+		CHECK(d->get_debug_draw() == VGamePadDesign::DEBUG_NONE);
+		const int size = 128;
+		Ref<Image> plain = d->make_button_image("START", VGamePadDesign::BUTTON_STYLE_2, false, size);
+		const int bw = plain->get_width();
+		const VGamePadDesign::Face f = VGamePadDesign::get_face(VGamePadDesign::BUTTON_STYLE_2);
+		const real_t cx = f.cx * size + (bw - size) * 0.5, cy = f.cy * size;
+		auto magenta = [](const Color &c) { return c.r > 0.8 && c.b > 0.8 && c.g < 0.4; };
+		const int col = (int)Math::floor(cx), row = (int)Math::floor(cy);
+
+		d->set_debug_draw(VGamePadDesign::DEBUG_CENTER);
+		Ref<Image> centre = d->make_button_image("START", VGamePadDesign::BUTTON_STYLE_2, false, size);
+		REQUIRE(centre->get_width() == bw);
+		centre->lock();
+		// the crosshair passes through the layout centre: the column / row holding it turns magenta
+		int hits_v = 0, hits_h = 0;
+		for (int y = 0; y < size; y++) {
+			hits_v += magenta(centre->get_pixel(col, y)) || magenta(centre->get_pixel(MIN(col + 1, bw - 1), y));
+		}
+		for (int x = 0; x < bw; x++) {
+			hits_h += magenta(centre->get_pixel(x, row)) || magenta(centre->get_pixel(x, MIN(row + 1, size - 1)));
+		}
+		centre->unlock();
+		CHECK(hits_v > f.radius * size);
+		CHECK(hits_h > f.radius * size);
+
+		d->set_debug_draw(VGamePadDesign::DEBUG_LABEL_BOX);
+		Ref<Image> box = d->make_button_image("START", VGamePadDesign::BUTTON_STYLE_2, false, size);
+		box->lock();
+		// only the box was drawn: the changed pixels span the ink (+ the line's half pixel),
+		// symmetric about the centre since the label is centred
+		plain->lock();
+		int left = bw, right = -1;
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < bw; x++) {
+				if (box->get_pixel(x, y) != plain->get_pixel(x, y)) {
+					left = MIN(left, x);
+					right = MAX(right, x);
+				}
+			}
+		}
+		plain->unlock();
+		box->unlock();
+		REQUIRE(right > left);
+		CHECK(Math::abs((left + right + 1) * 0.5 - cx) <= 1.0);
+
+		d->set_debug_draw(VGamePadDesign::DEBUG_GRID | VGamePadDesign::DEBUG_FACE);
+		Ref<Image> grid = d->make_button_image("A", VGamePadDesign::BUTTON_STYLE_1, true, size);
+		CHECK(grid->get_width() == size);
+		d->set_debug_draw(VGamePadDesign::DEBUG_NONE);
+		Ref<Image> no_grid = d->make_button_image("A", VGamePadDesign::BUTTON_STYLE_1, true, size);
+		CHECK(memcmp(grid->get_data().read().ptr(), no_grid->get_data().read().ptr(), grid->get_data().size()) != 0);
+		Ref<Image> again = d->make_button_image("START", VGamePadDesign::BUTTON_STYLE_2, false, size);
+		CHECK(memcmp(again->get_data().read().ptr(), plain->get_data().read().ptr(), plain->get_data().size()) == 0); // off = untouched
+		// the cache follows the flags
+		Ref<Texture> t1 = d->get_button("A");
+		d->set_debug_draw(VGamePadDesign::DEBUG_CENTER);
+		CHECK(t1 != d->get_button("A"));
 	}
 
 	TEST_CASE("[VGamePadDesign] composed labels share one baseline") {

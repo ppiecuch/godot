@@ -59,6 +59,12 @@
 // carved, outline); glyph_color overrides the auto colour
 // (alpha 0 = auto, derived from the template's face colour).
 //
+// Every label has one size (the cap height follows the face). A label wider
+// than the round face gets a pill-shaped button (label_fit = STRETCH, the
+// default): the template is cut through the face centre and the centre
+// column repeated, so the texture is wider than tall - use its own size.
+// debug_draw overlays the label's ink box, the centre, a grid and the face.
+//
 // GDScript:
 //
 //   var design = VGamePadDesign.new()
@@ -96,6 +102,21 @@ public:
 		GLYPH_EFFECT_MAX,
 	};
 
+	// How a label wider than the round face fits.
+	enum LabelFit {
+		LABEL_FIT_STRETCH, // one label size everywhere: the button grows into a pill (cut at the face centre, centre repeated)
+		LABEL_FIT_SHRINK, // the button stays round: the label shrinks
+	};
+
+	// Debug overlays drawn over composed buttons (bit flags).
+	enum DebugDraw {
+		DEBUG_NONE = 0,
+		DEBUG_LABEL_BOX = 1, // the label's ink extent (half-coverage edges, sub-pixel): what gets centred
+		DEBUG_CENTER = 2, // crosshair through the layout centre (face centre; the middle of a pill)
+		DEBUG_GRID = 4, // lines every quarter face radius, symmetric about the centre
+		DEBUG_FACE = 8, // the measured face outline (circle, or the pill's stadium)
+	};
+
 	enum DPadDirection {
 		DPAD_NONE,
 		DPAD_UP,
@@ -119,6 +140,8 @@ private:
 	GlyphEffect glyph_effect;
 	Color glyph_color;
 	real_t glyph_scale;
+	LabelFit label_fit;
+	int debug_draw;
 
 	mutable Ref<ImageTexture> joystick_back;
 	mutable Ref<ImageTexture> joystick_knob;
@@ -132,7 +155,9 @@ private:
 	Ref<Image> _template_image(ButtonStyle p_style, bool p_pressed, int p_size) const;
 	Ref<Image> _composite(const Ref<Image> &p_template, const Vector<float> &p_mask, ButtonStyle p_style) const;
 	void _composite_lfx(Image *p_image, const Vector<float> &p_mask, const Color &p_face, real_t p_face_radius) const;
-	Vector<float> _place_mask(const Ref<Image> &p_mask, ButtonStyle p_style, bool p_pressed, int p_size) const;
+	Vector<float> _place_mask(const Ref<Image> &p_mask, ButtonStyle p_style, bool p_pressed, int p_size, int p_extend) const;
+	int _extend_for(const Ref<Image> &p_mask, ButtonStyle p_style, int p_size) const;
+	void _draw_debug(Image *p_image, const Vector<float> &p_mask, ButtonStyle p_style, bool p_pressed, int p_extend) const;
 	String _key(const String &p_what, ButtonStyle p_style, bool p_pressed, int p_size) const;
 	void _clear_cache();
 	PoolStringArray _get_glyph_names() const;
@@ -148,8 +173,13 @@ public:
 	static PoolStringArray get_glyph_names();
 	// Mask for any label: exact mask, else composed from letter/digit masks; null if nothing drawable.
 	static Ref<Image> make_glyph_mask_image(const String &p_glyph);
-	// Coverage (size*size, 0..1) of a glyph laid out in the face of p_style; empty if nothing drawable.
+	// Coverage (width*size, 0..1, width = get_button_width) of a glyph laid out in the face of p_style;
+	// empty if nothing drawable.
 	Vector<float> make_glyph_mask(const String &p_glyph, ButtonStyle p_style, bool p_pressed, int p_size) const;
+	// Width of the button made for p_glyph: p_size (0 = the template's) for round buttons, more for a pill.
+	int get_button_width(const String &p_glyph, ButtonStyle p_style = BUTTON_STYLE_1, int p_size = 0) const;
+	// p_template (size x size) cut through the face centre column and widened by p_extend repeats of it.
+	static Ref<Image> stretch_template(const Ref<Image> &p_template, real_t p_center_x, int p_extend);
 
 	Ref<Texture> get_joystick_back() const;
 	Ref<Texture> get_joystick_knob() const;
@@ -170,6 +200,10 @@ public:
 	Color get_glyph_color() const;
 	void set_glyph_scale(real_t p_scale);
 	real_t get_glyph_scale() const;
+	void set_label_fit(LabelFit p_fit);
+	LabelFit get_label_fit() const;
+	void set_debug_draw(int p_flags);
+	int get_debug_draw() const;
 
 	// Convenience: apply this design to a VirtualJoystick node.
 	void apply_to(Node *p_joystick, const Vector2 &p_sizes = Vector2(-1, -1));
@@ -252,6 +286,8 @@ VARIANT_ENUM_CAST(VGamePadDesign::DesignSet);
 VARIANT_ENUM_CAST(VGamePadDesign::ButtonStyle);
 VARIANT_ENUM_CAST(VGamePadDesign::GlyphEffect);
 VARIANT_ENUM_CAST(VGamePadDesign::DPadDirection);
+VARIANT_ENUM_CAST(VGamePadDesign::LabelFit);
+VARIANT_ENUM_CAST(VGamePadDesign::DebugDraw);
 VARIANT_ENUM_CAST(VGamePadAutoHide::Mode);
 
 #endif // GD_VGAMEPAD_DESIGN_H

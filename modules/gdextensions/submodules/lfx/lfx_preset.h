@@ -2,7 +2,7 @@
 /*  lfx_preset.h                                                         */
 /*************************************************************************/
 /*  lfx: Photoshop layer styles on TTF/OTF labels (liblfx glue).         */
-/*  liblfx: see liblfx/NOTICE. Glue: MIT, as the rest of the module.     */
+/*  liblfx: thirdparty/liblfx/NOTICE. Glue: MIT, as the module.          */
 /*************************************************************************/
 
 // LfxPreset: one *.lfxpreset file: style + font + text + layout + render overrides + output naming. Properties

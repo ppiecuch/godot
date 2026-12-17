@@ -318,9 +318,9 @@ if env["tools"]:
 
 # lfx: Photoshop layer styles (lfx-extract's *.lfx.yaml) rendered on TTF/OTF labels. Editor builds get the
 # runtime classes and the editor dock; export templates get the runtime classes only with lfx_runtime=yes
-# (whatever gdext_enable_submodules says). liblfx is vendored in submodules/lfx/liblfx
-# (font-scripts-tools/tools/lfx/sync_to_godot.sh); its nested sources are listed here, the Godot glue in
-# submodules/lfx/*.cpp is picked up by the module loop below.
+# (whatever gdext_enable_submodules says). liblfx is vendored once in thirdparty/liblfx
+# (font-scripts-tools/tools/lfx/sync_to_godot.sh) and shared with other submodules (see liblfx_core below);
+# the Godot glue in submodules/lfx/*.cpp is picked up by the module loop below.
 lfx_build = (env["tools"] and is_enabled("lfx")) or (not env["tools"] and env.get("lfx_runtime", False))
 if lfx_build and not env["module_freetype_enabled"]:
     print("(GDextensions) lfx needs the freetype module: lfx disabled.")
@@ -335,10 +335,10 @@ if lfx_build and env["disable_exceptions"]:
 if lfx_build:
     modules += ["lfx"]
     always_modules += ["lfx"]
-    env_module.Prepend(CPPPATH=["submodules/lfx/liblfx/include", "thirdparty/yaml-cpp/include"])
+    env_module.Prepend(CPPPATH=["thirdparty/yaml-cpp/include"])
     env_module.Append(CPPDEFINES=["LFX_WITH_FREETYPE", "LFX_GODOT"])
-    lfx_dir = "submodules/lfx/liblfx/src/"
-    sources += Glob(lfx_dir + "core/*.cpp") + Glob(lfx_dir + "text/*.cpp")
+    lfx_dir = "thirdparty/liblfx/src/"
+    sources += Glob(lfx_dir + "text/*.cpp")  # core: liblfx_core below
     # Not io/fnt.cpp (no bitmap fonts) and not io/image_io.cpp (stb): PNG goes through Godot's Image.
     sources += [lfx_dir + "io/yaml_style.cpp", lfx_dir + "io/yaml_preset.cpp", lfx_dir + "io/ttf.cpp"]
     if env["tools"]:
@@ -1303,9 +1303,13 @@ if is_enabled("keychains"):
 
 if is_enabled("vgamepaddesign"):
     sources += Glob("submodules/vgamepaddesign/*.cpp") + Glob("submodules/vgamepaddesign/res/*.c")
-    # liblfx's layer-effect core, copied and renamed to namespace vgplfx (tools/sync_lfx.sh)
-    env_module.Append(CPPPATH=["submodules/vgamepaddesign/thirdparty/vgplfx/include"])
-    sources += Glob("submodules/vgamepaddesign/thirdparty/vgplfx/src/*.cpp")
+
+# liblfx (thirdparty/liblfx): one copy for every submodule. Its layer-effect core (src/core: no
+# exceptions, no RTTI, no yaml) is compiled once when any submodule uses it; lfx adds text/ and io/ above.
+liblfx_core = lfx_build or is_enabled("vgamepaddesign")
+if liblfx_core:
+    env_module.Prepend(CPPPATH=["thirdparty/liblfx/include"])
+    sources += Glob("thirdparty/liblfx/src/core/*.cpp")
 
 if is_enabled("openclwrapper"):
     if env["tools"]:

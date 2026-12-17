@@ -2,7 +2,7 @@
 /*  lfx_godot.h                                                          */
 /*************************************************************************/
 /*  lfx: Photoshop layer styles on TTF/OTF labels (liblfx glue).         */
-/*  liblfx: see liblfx/NOTICE. Glue: MIT, as the rest of the module.     */
+/*  liblfx: thirdparty/liblfx/NOTICE. Glue: MIT, as the module.          */
 /*************************************************************************/
 
 // Helpers shared by the lfx classes: string conversion, PNG decoding through Godot's Image, the lfx/*

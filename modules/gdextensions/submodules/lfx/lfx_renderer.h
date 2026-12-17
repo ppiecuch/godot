@@ -2,7 +2,7 @@
 /*  lfx_renderer.h                                                       */
 /*************************************************************************/
 /*  lfx: Photoshop layer styles on TTF/OTF labels (liblfx glue).         */
-/*  liblfx: see liblfx/NOTICE. Glue: MIT, as the rest of the module.     */
+/*  liblfx: thirdparty/liblfx/NOTICE. Glue: MIT, as the module.          */
 /*************************************************************************/
 
 // LfxRenderer: renders labels (Image + placement) from a TTF/OTF font and an LfxStyle, alone or from an

@@ -2,7 +2,7 @@
 /*  lfx_style.h                                                          */
 /*************************************************************************/
 /*  lfx: Photoshop layer styles on TTF/OTF labels (liblfx glue).         */
-/*  liblfx: see liblfx/NOTICE. Glue: MIT, as the rest of the module.     */
+/*  liblfx: thirdparty/liblfx/NOTICE. Glue: MIT, as the module.          */
 /*************************************************************************/
 
 // LfxStyle: one *.lfxstyle file (the *.lfx.yaml format written by lfx-extract; a file can hold several named

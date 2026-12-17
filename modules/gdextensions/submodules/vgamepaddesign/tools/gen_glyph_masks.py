@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Pre-generate the glyph overlay masks for VGamePadDesign buttons.
 
-Writes res/glyphs/<name>.png: 128x128 8-bit grayscale (= coverage), ink centred.
+Writes res/glyphs/<name>.png: 8-bit grayscale (= coverage), 128 px tall, ink centred.
   - text glyphs (letters, digits, labels) from Blinker Bold (OFL, modules/goost),
-    all at one cap height so a row of buttons reads as one set; labels wider
-    than the box are shrunk to fit;
+    all at one cap height so every button reads as one set; never shrunk: a label
+    wider than 128 px gets a wider mask (the button grows into a pill at run time);
   - symbols (cross, circle, square, triangle, arrows, plus, minus, menu, dot, home)
     drawn geometrically with round joins.
 Everything is rendered at 8x and downsampled for anti-aliasing.
@@ -27,7 +27,6 @@ SIZE = 128
 SS = 8  # supersampling
 BIG = SIZE * SS
 CAP = 0.62  # cap height as a fraction of SIZE
-MAX_W = 0.90  # widest label as a fraction of SIZE
 SYMBOL = 0.76  # symbol extent as a fraction of SIZE
 STROKE = 0.115  # symbol stroke width as a fraction of SIZE
 
@@ -55,41 +54,34 @@ def finish(big):
     box = big.getbbox()
     if box is None:
         raise SystemExit("empty glyph")
-    # centre the ink
+    # centre the ink; at least SIZE wide, wider for long labels (whole pixels, even margins)
     ink = big.crop(box)
-    canvas = Image.new("L", (BIG, BIG), 0)
-    canvas.paste(ink, ((BIG - ink.width) // 2, (BIG - ink.height) // 2))
-    return canvas.resize((SIZE, SIZE), Image.LANCZOS)
+    width = max(SIZE, (ink.width + SS - 1) // SS + 8)
+    width += (width - SIZE) % 2
+    canvas = Image.new("L", (width * SS, BIG), 0)
+    canvas.paste(ink, ((width * SS - ink.width) // 2, (BIG - ink.height) // 2))
+    return canvas.resize((width, SIZE), Image.LANCZOS)
 
 
 def text_glyph(text):
-    # Size the font so that "H" is CAP tall, then shrink if the label is too wide.
+    # Size the font so that "H" is CAP tall - for every label, long ones too.
     probe = ImageFont.truetype(FONT, 400)
     b = probe.getbbox("H")
     px = int(400 * CAP * BIG / (b[3] - b[1]))
     font = ImageFont.truetype(FONT, px)
-    w = font.getbbox(text)[2] - font.getbbox(text)[0]
-    if w > MAX_W * BIG:
-        font = ImageFont.truetype(FONT, int(px * MAX_W * BIG / w))
-    big = Image.new("L", (BIG * 2, BIG * 2), 0)
+    big = Image.new("L", (BIG * 6, BIG * 2), 0)
     ImageDraw.Draw(big).text((BIG // 4, BIG // 2), text, font=font, fill=255)
     box = big.getbbox()
     ink = big.crop(box)
-    if ink.width > BIG or ink.height > BIG:
-        raise SystemExit("label too big: " + text)
+    if ink.height > BIG:
+        raise SystemExit("label too tall: " + text)
     # The mask centres the ink; cap_dy is how far that ink centre sits below the
     # centre of the cap line (H top .. baseline), in mask pixels. Composing a label
     # from single characters shifts each by cap_dy so they share one baseline.
     h = font.getbbox("H")
     cap_mid = BIG // 2 + (h[1] + h[3]) / 2
     cap_dy = ((box[1] + box[3]) / 2 - cap_mid) / SS
-    return finish(ink_canvas(ink)), cap_dy
-
-
-def ink_canvas(ink):
-    c = Image.new("L", (BIG, BIG), 0)
-    c.paste(ink, ((BIG - ink.width) // 2, (BIG - ink.height) // 2))
-    return c
+    return finish(ink), cap_dy
 
 
 def stroke_poly(d, pts, width, closed):

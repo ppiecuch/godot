@@ -1,7 +1,0 @@
-vgplfx: liblfx layer-effect core, copied by tools/sync_lfx.sh
-  from:    modules/gdextensions/submodules/lfx/liblfx (src/core + include/lfx/{image,style,render,text}.h)
-  liblfx:  source:  font-scripts-tools/tools/lfx/liblfx @ no commit date:    2026-12-06T18:34:20Z 
-  content: sha256 27b1d92917a61710 (copied files, before renaming)
-  date:    2026-12-15T21:37:11Z
-Do not edit these files here: change liblfx, then run tools/sync_lfx.sh.
-Licences: NOTICE, LICENSE-photocraft-MIT, LICENSE-photosplice-MIT.
